@@ -5,6 +5,9 @@ import android.icu.util.Measure
 import android.icu.util.MeasureUnit
 import android.text.format.DateUtils
 import app.ding.core.RunningTimer
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.util.Locale
 import kotlin.math.ceil
 
@@ -29,3 +32,11 @@ fun formatCountdown(endsAtMs: Double, nowMs: Long): String =
 
 /** A running timer's name, or its length for a one-off without one. */
 fun displayName(timer: RunningTimer): String = timer.name ?: formatDuration(timer.durationSecs)
+
+/** A time of day (minutes after midnight) as the phone's locale writes it, e.g. "7:00 AM". */
+fun formatTimeOfDay(minuteOfDay: UShort): String = LocalTime
+    .of(minuteOfDay.toInt() / 60, minuteOfDay.toInt() % 60)
+    .format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
+
+/** An alarm's name, or its time for one without a name. */
+fun alarmTitle(name: String?, minuteOfDay: UShort): String = name ?: formatTimeOfDay(minuteOfDay)

@@ -21,7 +21,6 @@ class TimerActionReceiver : BroadcastReceiver() {
             }
         } catch (e: DingException) {
             Toast.makeText(context, e.userMessage, Toast.LENGTH_LONG).show()
-            timers.refresh()
         }
     }
 

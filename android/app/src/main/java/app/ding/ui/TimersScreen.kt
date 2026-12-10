@@ -53,7 +53,7 @@ import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TimersScreen(viewModel: TimersViewModel, onOpenSets: () -> Unit) {
+fun TimersScreen(viewModel: TimersViewModel, onOpenSets: () -> Unit, onOpenAlarms: () -> Unit) {
     val timers by viewModel.timers.collectAsStateWithLifecycle()
     val running by viewModel.running.collectAsStateWithLifecycle()
     val recents by viewModel.recents.collectAsStateWithLifecycle()
@@ -69,7 +69,10 @@ fun TimersScreen(viewModel: TimersViewModel, onOpenSets: () -> Unit) {
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.app_name)) },
-                actions = { TextButton(onClick = onOpenSets) { Text(stringResource(R.string.sets)) } }
+                actions = {
+                    TextButton(onClick = onOpenAlarms) { Text(stringResource(R.string.alarms)) }
+                    TextButton(onClick = onOpenSets) { Text(stringResource(R.string.sets)) }
+                }
             )
         }
     ) { padding ->

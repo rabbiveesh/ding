@@ -9,7 +9,9 @@ use serde::{Deserialize, Serialize};
 use crate::error::UserFacing;
 
 /// A day of the week, on the phone's calendar when a run started.
-#[derive(uniffi::Enum, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(
+    uniffi::Enum, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum Weekday {
     Monday,
@@ -19,6 +21,21 @@ pub enum Weekday {
     Friday,
     Saturday,
     Sunday,
+}
+
+impl Weekday {
+    /// Every day, Monday first.
+    pub fn all() -> Vec<Weekday> {
+        vec![
+            Weekday::Monday,
+            Weekday::Tuesday,
+            Weekday::Wednesday,
+            Weekday::Thursday,
+            Weekday::Friday,
+            Weekday::Saturday,
+            Weekday::Sunday,
+        ]
+    }
 }
 
 impl From<jiff::civil::Weekday> for Weekday {

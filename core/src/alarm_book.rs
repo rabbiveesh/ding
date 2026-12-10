@@ -1,0 +1,349 @@
+//! This device's alarms: the shared alarms in their change log, and this phone's own state
+//! for each (whether it rings here, what has rung) in a log of its own that is never shared.
+
+use std::sync::Arc;
+
+use change_graph::Edit;
+use jiff::tz::TimeZone;
+
+use crate::alarm_here::{
+    alarms_here, dismiss_edits, missed_edits, next_ring_here, ring_here_edits, ringing_since,
+    snooze_edits, AlarmRules, HereEdit,
+};
+use crate::alarms::{alarm_edits, alarms, checked, Alarm, AlarmEdit, AlarmError};
+use crate::error::DingError;
+use crate::log::{edits_of, Log};
+use crate::ring::{ring_with, Ring, Sound};
+use crate::runs::Weekday;
+use crate::set_book::SetBook;
+use crate::store::ChangeStore;
+use crate::stored::{ALARMS, ALARMS_HERE};
+
+/// An alarm with what it means on this phone.
+#[derive(uniffi::Record, Clone, Debug, PartialEq)]
+pub struct AlarmOnPhone {
+    pub alarm: Alarm,
+    /// Whether it rings on this phone.
+    pub ring_here: bool,
+    /// When it next rings here, if it does.
+    pub next_ring_ms: Option<f64>,
+}
+
+/// An alarm ringing now on this phone.
+#[derive(uniffi::Record, Clone, Debug, PartialEq)]
+pub struct RingingAlarm {
+    pub alarm_id: String,
+    pub name: Option<String>,
+    pub minute_of_day: u16,
+    /// When this ring started (its time, or the end of a snooze).
+    pub since_ms: f64,
+    pub ring: Ring,
+}
+
+/// This device's alarms.
+#[derive(uniffi::Object)]
+pub struct AlarmBook {
+    alarms: Log<AlarmEdit>,
+    here: Log<HereEdit>,
+    sets: Arc<SetBook>,
+    rules: AlarmRules,
+}
+
+#[uniffi::export]
+impl AlarmBook {
+    /// Reads the stored alarms and this phone's own state for them. `sets` give alarms
+    /// their sounds. Times are milliseconds since the epoch; `time_zone` is the phone's
+    /// time zone name (e.g. "Europe/London").
+    #[uniffi::constructor]
+    pub fn open(
+        store: Arc<dyn ChangeStore>,
+        device: String,
+        sets: Arc<SetBook>,
+    ) -> Result<Arc<Self>, DingError> {
+        Ok(Arc::new(AlarmBook {
+            alarms: Log::open(store.clone(), ALARMS, device.clone())?,
+            here: Log::open(store, ALARMS_HERE, device)?,
+            sets,
+            rules: AlarmRules::default(),
+        }))
+    }
+
+    /// How many stored saves of alarms this app couldn't read.
+    pub fn unreadable_saves(&self) -> u32 {
+        self.alarms.unreadable() + self.here.unreadable()
+    }
+
+    /// Every alarm, by time of day, with whether and when it next rings here.
+    pub fn alarms(&self, now_ms: f64, time_zone: String) -> Vec<AlarmOnPhone> {
+        let tz = zone(&time_zone);
+        let here = self.here.read(alarms_here);
+        self.alarms
+            .read(alarms)
+            .into_iter()
+            .map(|alarm| {
+                let mine = here.get(&alarm.id).cloned().unwrap_or_default();
+                AlarmOnPhone {
+                    ring_here: mine.ring_here,
+                    next_ring_ms: next_ring_here(&alarm, &mine, now_ms, &tz),
+                    alarm,
+                }
+            })
+            .collect()
+    }
+
+    /// Saves a new alarm. This phone, having made it, rings for it.
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_alarm(
+        &self,
+        name: Option<String>,
+        minute_of_day: u16,
+        weekdays: Vec<Weekday>,
+        set_id: Option<String>,
+        sound: Option<Sound>,
+        at_ms: f64,
+    ) -> Result<Alarm, DingError> {
+        let alarm = checked(Alarm {
+            id: uuid::Uuid::new_v4().to_string(),
+            name,
+            minute_of_day,
+            weekdays,
+            set_id,
+            sound,
+            armed_at_ms: at_ms,
+        })?;
+        // This phone's part first: if the alarm itself then fails to save, what is left
+        // is state for an alarm that doesn't exist, which nothing reads.
+        self.save_here(&alarm.id, ring_here_edits(true, at_ms), at_ms)?;
+        self.alarms.save(at_ms, |_| {
+            Ok((edits_of(&alarm.id, alarm_edits(None, &alarm, at_ms)), ()))
+        })?;
+        Ok(alarm)
+    }
+
+    /// Saves changes to an alarm. Changing its time or days sets it afresh.
+    pub fn edit_alarm(&self, alarm: Alarm, at_ms: f64) -> Result<Alarm, DingError> {
+        let alarm = checked(alarm)?;
+        self.alarms.save(at_ms, |changes| {
+            let before = alarms(changes)
+                .into_iter()
+                .find(|a| a.id == alarm.id)
+                .ok_or_else(|| AlarmError::Gone(alarm.id.clone()))?;
+            Ok((
+                edits_of(&alarm.id, alarm_edits(Some(&before), &alarm, at_ms)),
+                (),
+            ))
+        })?;
+        Ok(self
+            .alarms
+            .read(alarms)
+            .into_iter()
+            .find(|a| a.id == alarm.id)
+            .unwrap_or(alarm))
+    }
+
+    pub fn delete_alarm(&self, id: String, at_ms: f64) -> Result<(), DingError> {
+        self.alarms
+            .save(at_ms, |_| Ok((edits_of(&id, [Edit::Deleted(true)]), ())))
+    }
+
+    /// Switches ringing for an alarm on this phone on or off. Only this phone is affected.
+    pub fn set_ring_here(&self, id: String, on: bool, at_ms: f64) -> Result<(), DingError> {
+        self.save_here(&id, ring_here_edits(on, at_ms), at_ms)
+    }
+
+    /// The alarms ringing on this phone at `now_ms`.
+    pub fn ringing(&self, now_ms: f64, time_zone: String) -> Vec<RingingAlarm> {
+        let tz = zone(&time_zone);
+        let here = self.here.read(alarms_here);
+        let sets = self.sets.sets();
+        self.alarms
+            .read(alarms)
+            .into_iter()
+            .filter_map(|alarm| {
+                let mine = here.get(&alarm.id)?;
+                let since_ms = ringing_since(&alarm, mine, now_ms, &tz)?;
+                Some(RingingAlarm {
+                    ring: ring_with(alarm.sound.as_ref(), alarm.set_id.as_deref(), &sets),
+                    alarm_id: alarm.id,
+                    name: alarm.name,
+                    minute_of_day: alarm.minute_of_day,
+                    since_ms,
+                })
+            })
+            .collect()
+    }
+
+    /// When the next alarm rings on this phone after `now_ms`, if any does.
+    pub fn next_ring_ms(&self, now_ms: f64, time_zone: String) -> Option<f64> {
+        self.alarms(now_ms, time_zone)
+            .into_iter()
+            .filter_map(|alarm| alarm.next_ring_ms)
+            .min_by(f64::total_cmp)
+    }
+
+    /// At start-up: skips rings missed by more than half an hour while the phone was off,
+    /// so they don't ring hours late.
+    pub fn skip_missed(&self, now_ms: f64, time_zone: String) -> Result<(), DingError> {
+        let tz = zone(&time_zone);
+        let here = self.here.read(alarms_here);
+        for alarm in self.alarms.read(alarms) {
+            let Some(mine) = here.get(&alarm.id) else {
+                continue;
+            };
+            if let Some(edits) = missed_edits(&alarm, mine, self.rules, now_ms, &tz) {
+                self.save_here(&alarm.id, edits, now_ms)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Stops an alarm ringing on this phone until its next time.
+    pub fn dismiss(&self, id: String, now_ms: f64) -> Result<(), DingError> {
+        self.save_here(&id, dismiss_edits(now_ms), now_ms)
+    }
+
+    /// Stops an alarm ringing on this phone for a while (ten minutes), then rings again.
+    pub fn snooze(&self, id: String, now_ms: f64) -> Result<(), DingError> {
+        self.save_here(&id, snooze_edits(self.rules, now_ms), now_ms)
+    }
+}
+
+impl AlarmBook {
+    fn save_here(&self, id: &str, edits: Vec<HereEdit>, at_ms: f64) -> Result<(), DingError> {
+        self.here.save(at_ms, |_| {
+            Ok((edits_of(id, edits.into_iter().map(Edit::Set)), ()))
+        })
+    }
+}
+
+/// The phone's time zone by name; the phone's own setting if the name is unknown.
+fn zone(name: &str) -> TimeZone {
+    TimeZone::get(name).unwrap_or_else(|_| TimeZone::system())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ring::Vibration;
+    use crate::store::memory::MemoryStore;
+    use crate::timer_book::TimerBook;
+
+    const MINUTE: f64 = 60_000.0;
+    const SEVEN: f64 = 7.0 * 60.0 * MINUTE;
+    const UTC: &str = "UTC";
+
+    fn open(store: Arc<MemoryStore>, device: &str) -> (Arc<SetBook>, Arc<AlarmBook>) {
+        let timers = TimerBook::open(store.clone(), device.to_string()).unwrap();
+        let sets = SetBook::open(store.clone(), device.to_string(), timers).unwrap();
+        let alarms = AlarmBook::open(store, device.to_string(), sets.clone()).unwrap();
+        (sets, alarms)
+    }
+
+    fn add_seven(alarms: &AlarmBook, set_id: Option<String>) -> Alarm {
+        alarms
+            .add_alarm(
+                Some("Wake".to_string()),
+                7 * 60,
+                Weekday::all(),
+                set_id,
+                None,
+                0.0,
+            )
+            .unwrap()
+    }
+
+    #[test]
+    fn a_new_alarm_rings_on_the_phone_that_made_it_even_after_reopening_the_app() {
+        let store = Arc::new(MemoryStore::default());
+        let (_, alarms) = open(store.clone(), "phone");
+        let wake = add_seven(&alarms, None);
+
+        let (_, reopened) = open(store, "phone");
+        let listed = reopened.alarms(0.0, UTC.to_string());
+        assert_eq!(listed[0].alarm, wake);
+        assert!(listed[0].ring_here);
+        assert_eq!(listed[0].next_ring_ms, Some(SEVEN));
+        assert_eq!(
+            reopened.ringing(SEVEN, UTC.to_string())[0].alarm_id,
+            wake.id
+        );
+    }
+
+    #[test]
+    fn whether_an_alarm_rings_here_is_kept_apart_from_the_alarm_itself() {
+        let store = Arc::new(MemoryStore::default());
+        let (_, alarms) = open(store.clone(), "phone");
+        add_seven(&alarms, None);
+        let keys: Vec<String> = store.0.lock().unwrap().keys().cloned().collect();
+        assert!(keys.iter().any(|k| k.starts_with(ALARMS_HERE)));
+        let shared = keys.iter().filter(|k| k.starts_with(ALARMS)).count();
+        assert_eq!(shared, 1, "the alarm alone, one save: {keys:?}");
+    }
+
+    #[test]
+    fn an_alarm_from_another_phone_shows_here_but_doesnt_ring_until_switched_on() {
+        let store = Arc::new(MemoryStore::default());
+        let (_, theirs) = open(store.clone(), "their-phone");
+        let wake = add_seven(&theirs, None);
+        // Pretend the other phone's own state never left it.
+        store
+            .0
+            .lock()
+            .unwrap()
+            .retain(|key, _| !key.starts_with(ALARMS_HERE));
+
+        let (_, mine) = open(store, "my-phone");
+        assert!(!mine.alarms(0.0, UTC.to_string())[0].ring_here);
+        assert!(mine.ringing(SEVEN, UTC.to_string()).is_empty());
+        mine.set_ring_here(wake.id, true, 0.0).unwrap();
+        assert_eq!(mine.ringing(SEVEN, UTC.to_string()).len(), 1);
+    }
+
+    #[test]
+    fn an_alarm_in_a_set_rings_with_the_sets_sound() {
+        let (sets, alarms) = open(Arc::new(MemoryStore::default()), "phone");
+        let chime = Sound::Bundled {
+            id: "chime".to_string(),
+        };
+        let mornings = sets
+            .add_set("Mornings".to_string(), chime.clone(), Vibration::Long, 0.0)
+            .unwrap();
+        add_seven(&alarms, Some(mornings.id));
+        let ring = &alarms.ringing(SEVEN, UTC.to_string())[0].ring;
+        assert_eq!(ring.sound, chime);
+        assert_eq!(ring.vibration, Vibration::Long);
+    }
+
+    #[test]
+    fn dismissing_an_alarm_stops_it_until_tomorrow() {
+        let (_, alarms) = open(Arc::new(MemoryStore::default()), "phone");
+        let wake = add_seven(&alarms, None);
+        alarms.dismiss(wake.id, SEVEN + MINUTE).unwrap();
+        assert!(alarms
+            .ringing(SEVEN + 2.0 * MINUTE, UTC.to_string())
+            .is_empty());
+        assert_eq!(
+            alarms.next_ring_ms(SEVEN + 2.0 * MINUTE, UTC.to_string()),
+            Some(SEVEN + 24.0 * 60.0 * MINUTE)
+        );
+    }
+
+    #[test]
+    fn an_alarm_missed_while_the_phone_was_off_doesnt_ring_hours_late() {
+        let (_, alarms) = open(Arc::new(MemoryStore::default()), "phone");
+        add_seven(&alarms, None);
+        let noon = SEVEN + 5.0 * 60.0 * MINUTE;
+        alarms.skip_missed(noon, UTC.to_string()).unwrap();
+        assert!(alarms.ringing(noon, UTC.to_string()).is_empty());
+    }
+
+    #[test]
+    fn a_deleted_alarm_neither_shows_nor_rings() {
+        let (_, alarms) = open(Arc::new(MemoryStore::default()), "phone");
+        let wake = add_seven(&alarms, None);
+        alarms.delete_alarm(wake.id, 1.0).unwrap();
+        assert!(alarms.alarms(0.0, UTC.to_string()).is_empty());
+        assert!(alarms.ringing(SEVEN, UTC.to_string()).is_empty());
+        assert_eq!(alarms.next_ring_ms(0.0, UTC.to_string()), None);
+    }
+}

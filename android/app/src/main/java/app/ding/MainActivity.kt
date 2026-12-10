@@ -8,6 +8,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import app.ding.ui.AlarmsScreen
+import app.ding.ui.AlarmsViewModel
 import app.ding.ui.CantOpenScreen
 import app.ding.ui.DingTheme
 import app.ding.ui.SetsScreen
@@ -22,7 +24,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val books = (application as DingApp).books
         // Heals what the phone may have forgotten (alarms cleared by a force stop, say).
-        if (books is OpenedBooks.Ready) books.running.refresh()
+        if (books is OpenedBooks.Ready) books.rings.refresh()
         setContent {
             DingTheme {
                 when (books) {
@@ -32,9 +34,24 @@ class MainActivity : ComponentActivity() {
                             composable(TIMERS) {
                                 TimersScreen(
                                     viewModel {
-                                        TimersViewModel(books.timers, books.sets, books.running, books.recents)
+                                        TimersViewModel(
+                                            books.timers,
+                                            books.sets,
+                                            books.running,
+                                            books.rings,
+                                            books.recents
+                                        )
                                     },
-                                    onOpenSets = { nav.navigate(SETS) }
+                                    onOpenSets = { nav.navigate(SETS) },
+                                    onOpenAlarms = { nav.navigate(ALARMS) }
+                                )
+                            }
+                            composable(ALARMS) {
+                                AlarmsScreen(
+                                    viewModel {
+                                        AlarmsViewModel(books.alarms, books.sets)
+                                    },
+                                    onBack = { nav.popBackStack() }
                                 )
                             }
                             composable(SETS) {
@@ -51,5 +68,6 @@ class MainActivity : ComponentActivity() {
     private companion object {
         const val TIMERS = "timers"
         const val SETS = "sets"
+        const val ALARMS = "alarms"
     }
 }
