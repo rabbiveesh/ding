@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::UserFacing;
 use crate::ring::Sound;
+use crate::versions::{clashes, deleted_while_edited};
 
 /// A saved timer, as the app shows it.
 #[derive(uniffi::Record, Clone, Debug, PartialEq)]
@@ -45,7 +46,7 @@ pub enum TimerField {
 pub type TimerChange = Change<TimerEdit>;
 
 /// A timer part-way through the log; it exists once it has a name and a duration.
-#[derive(Default, Debug, PartialEq)]
+#[derive(Default, Debug, PartialEq, Clone)]
 pub struct TimerDraft {
     name: Option<String>,
     duration_secs: Option<u32>,
@@ -101,6 +102,47 @@ pub fn timers(changes: &[TimerChange]) -> Vec<Timer> {
         .collect();
     timers.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
     timers
+}
+
+/// One version of a timer in a clash: settle on it by its change id. No timer: deleted.
+#[derive(uniffi::Record, Clone, Debug, PartialEq)]
+pub struct TimerVersion {
+    pub change_id: String,
+    pub timer: Option<Timer>,
+}
+
+/// A timer changed in the same way on two devices that hadn't seen each other's change:
+/// the versions to pick from, newest (the one showing) first.
+#[derive(uniffi::Record, Clone, Debug, PartialEq)]
+pub struct TimerClash {
+    pub timer_id: String,
+    pub versions: Vec<TimerVersion>,
+}
+
+/// Every timer clash waiting for the user.
+pub fn timer_clashes(changes: &[TimerChange]) -> Vec<TimerClash> {
+    clashes::<TimerDraft>(changes)
+        .into_iter()
+        .filter_map(|clash| clash.finished(|draft, id| draft.finish(id)))
+        .map(|(timer_id, versions)| TimerClash {
+            timer_id,
+            versions: versions
+                .into_iter()
+                .map(|v| TimerVersion {
+                    change_id: v.change_id,
+                    timer: v.record,
+                })
+                .collect(),
+        })
+        .collect()
+}
+
+/// Timers deleted on one device while another was still changing them, as they were.
+pub fn timers_deleted_while_edited(changes: &[TimerChange]) -> Vec<Timer> {
+    deleted_while_edited::<TimerDraft>(changes)
+        .into_iter()
+        .filter_map(|(id, draft)| draft.finish(id))
+        .collect()
 }
 
 /// The edits that create a timer with this name and duration (for tests that build logs).

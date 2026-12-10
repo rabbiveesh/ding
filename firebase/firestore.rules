@@ -1,0 +1,82 @@
+rules_version = '2';
+
+// Ding's cloud: each user reaches only their own data (and, later, their households').
+// The project is on the free Spark plan; these rules protect its shared daily quota.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---- Configuration: the limits on each user. ----
+    function limits() {
+      return {
+        // Everything a user ever uploads, in bytes.
+        'bytes': 20 * 1024 * 1024,
+        // Uploads in any hour.
+        'writesPerHour': 120,
+        // One upload (a Firestore document holds at most 1 MiB).
+        'uploadBytes': 1000000
+      };
+    }
+
+    function isUser(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    // ---- Usage: every upload raises its uploader's counter in the same write. ----
+
+    function usagePath() {
+      return /databases/$(database)/documents/usage/$(request.auth.uid);
+    }
+
+    // The upload `id` of `size` bytes raised the uploader's usage by exactly its size, and
+    // named itself as the last upload, so one raise can't cover two uploads.
+    function raisesUsage(id, size) {
+      let before = exists(usagePath()) ? get(usagePath()).data.bytes : 0;
+      let after = getAfter(usagePath()).data;
+      return after.bytes == before + size && after.last == id;
+    }
+
+    // A raised counter: more bytes but within the cap, and one more upload in the current
+    // hour's window (or the first in a new window, once the last one is an hour old).
+    function validUsage(before) {
+      let after = request.resource.data;
+      let beforeBytes = before == null ? 0 : before.bytes;
+      let newWindow = after.windowStart == request.time
+        && after.writes == 1
+        && (before == null || request.time >= before.windowStart + duration.value(1, 'h'));
+      let sameWindow = before != null
+        && after.windowStart == before.windowStart
+        && request.time < before.windowStart + duration.value(1, 'h')
+        && after.writes == before.writes + 1;
+      return after.keys().hasOnly(['bytes', 'last', 'windowStart', 'writes'])
+        && after.bytes is int
+        && after.bytes > beforeBytes
+        && after.bytes <= limits().bytes
+        && after.last is string
+        && after.writes <= limits().writesPerHour
+        && (newWindow || sameWindow);
+    }
+
+    match /usage/{uid} {
+      allow read: if isUser(uid);
+      allow create: if isUser(uid) && validUsage(null);
+      allow update: if isUser(uid) && validUsage(resource.data);
+    }
+
+    // ---- Saves: bundles of change-log entries, immutable once written. ----
+
+    function validBundle(id) {
+      let bundle = request.resource.data;
+      return bundle.keys().hasOnly(['data', 'at', 'by'])
+        && bundle.data is bytes
+        && bundle.data.size() <= limits().uploadBytes
+        && bundle.at == request.time
+        && bundle.by == request.auth.uid
+        && raisesUsage(id, bundle.data.size());
+    }
+
+    match /users/{uid}/bundles/{id} {
+      allow read: if isUser(uid);
+      allow create: if isUser(uid) && validBundle(id);
+    }
+  }
+}

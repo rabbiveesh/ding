@@ -30,6 +30,18 @@ class FileChangeStore(private val dir: File) : ChangeStore {
             .map { it.readBytes() }
     }
 
+    override fun keysUnder(prefix: String): List<String> = guarded {
+        (dir.listFiles() ?: emptyArray())
+            .filter { it.isFile && !it.name.endsWith(".tmp") }
+            .map(::keyOf)
+            .filter { it.startsWith(prefix) }
+            .sorted()
+    }
+
+    override fun get(key: String): ByteArray? = guarded {
+        fileFor(key).takeIf { it.isFile }?.readBytes()
+    }
+
     private fun fileFor(key: String) = File(dir, URLEncoder.encode(key, Charsets.UTF_8.name()))
 
     private fun keyOf(file: File) = URLDecoder.decode(file.name, Charsets.UTF_8.name())

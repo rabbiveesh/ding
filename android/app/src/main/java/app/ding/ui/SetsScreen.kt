@@ -34,22 +34,37 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
 import app.ding.R
 import app.ding.core.DingException
 import app.ding.core.Set
 import app.ding.core.SetBook
+import app.ding.core.SetClash
+import app.ding.core.SetVersion
 import app.ding.core.Sound
 import app.ding.core.Vibration
 import app.ding.core.vibrations
 import app.ding.sounds.title
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
 /** The sets screen's state. */
-class SetsViewModel(private val book: SetBook) : ViewModel() {
+class SetsViewModel(private val book: SetBook, tookIn: Flow<Long>) : ViewModel() {
     private val _sets = MutableStateFlow(book.sets())
     val sets: StateFlow<List<Set>> = _sets.asStateFlow()
+
+    private val _clashes = MutableStateFlow(book.clashes())
+
+    /** Sets changed in the same way on two phones at once: the versions to pick from. */
+    val clashes: StateFlow<List<SetClash>> = _clashes.asStateFlow()
+
+    private val _deletedWhileEdited = MutableStateFlow(book.deletedWhileEdited())
+
+    /** Sets deleted on one phone while another was changing them. */
+    val deletedWhileEdited: StateFlow<List<Set>> = _deletedWhileEdited.asStateFlow()
 
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
@@ -60,6 +75,18 @@ class SetsViewModel(private val book: SetBook) : ViewModel() {
 
     fun delete(set: Set) = edit { book.deleteSet(set.id, now()) }
 
+    fun settle(version: SetVersion) = edit { book.settle(version.changeId, now()) }
+
+    fun restore(set: Set) = edit { book.restore(set.id, now()) }
+
+    fun keepDeleted(set: Set) = delete(set)
+
+    private fun read() {
+        _sets.value = book.sets()
+        _clashes.value = book.clashes()
+        _deletedWhileEdited.value = book.deletedWhileEdited()
+    }
+
     private fun edit(block: () -> Unit) {
         try {
             block()
@@ -67,10 +94,14 @@ class SetsViewModel(private val book: SetBook) : ViewModel() {
         } catch (e: DingException) {
             _error.value = e.userMessage
         }
-        _sets.value = book.sets()
+        read()
     }
 
     private fun now() = System.currentTimeMillis().toDouble()
+
+    init {
+        viewModelScope.launch { tookIn.collect { read() } }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -78,8 +109,11 @@ class SetsViewModel(private val book: SetBook) : ViewModel() {
 fun SetsScreen(viewModel: SetsViewModel, onBack: () -> Unit) {
     val sets by viewModel.sets.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
+    val clashes by viewModel.clashes.collectAsStateWithLifecycle()
+    val deletedWhileEdited by viewModel.deletedWhileEdited.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var editing by remember { mutableStateOf<SetEditing?>(null) }
+    var picking by remember { mutableStateOf<SetClash?>(null) }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -95,23 +129,50 @@ fun SetsScreen(viewModel: SetsViewModel, onBack: () -> Unit) {
     ) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
             error?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }
+            items(deletedWhileEdited, key = { "deleted/${it.id}" }) { set ->
+                DeletedWhileEdited(
+                    set.name,
+                    onKeepDeleted = { viewModel.keepDeleted(set) },
+                    onRestore = { viewModel.restore(set) }
+                )
+            }
             if (sets.isEmpty()) item { Text(stringResource(R.string.no_sets_yet), Modifier.padding(vertical = 16.dp)) }
             items(sets, key = { it.id }) { set ->
                 ListItem(
                     modifier = Modifier.clickable { editing = SetEditing.Existing(set) },
                     headlineContent = { Text(set.name, style = MaterialTheme.typography.titleLarge) },
                     supportingContent = {
-                        Text(
-                            stringResource(
-                                R.string.sound_and_vibration,
-                                set.sound.title(context),
-                                stringResource(set.vibration.title())
+                        Column {
+                            Text(
+                                stringResource(
+                                    R.string.sound_and_vibration,
+                                    set.sound.title(context),
+                                    stringResource(set.vibration.title())
+                                )
                             )
-                        )
+                            clashes.firstOrNull { it.setId == set.id }?.let { clash ->
+                                VersionsMarker { picking = clash }
+                            }
+                        }
                     }
                 )
             }
         }
+    }
+    picking?.let { clash ->
+        VersionsDialog(
+            clash.versions,
+            record = { it.set },
+            describe = { set ->
+                listOf(set.name, set.sound.title(context), stringResource(set.vibration.title()))
+                    .joinToString(stringResource(R.string.list_separator))
+            },
+            onPick = {
+                viewModel.settle(it)
+                picking = null
+            },
+            onDismiss = { picking = null }
+        )
     }
     when (val what = editing) {
         null -> Unit

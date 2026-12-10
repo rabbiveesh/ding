@@ -5,6 +5,8 @@
 mod alarm_book;
 mod alarm_here;
 mod alarms;
+mod bundle;
+mod cloud;
 mod error;
 mod log;
 mod recent_book;
@@ -16,12 +18,15 @@ mod set_book;
 mod sets;
 mod store;
 mod stored;
+mod sync;
 mod timer_book;
 mod timers;
+mod versions;
 mod widget;
 
 pub use alarm_book::{AlarmBook, AlarmOnPhone, RingingAlarm};
-pub use alarms::Alarm;
+pub use alarms::{Alarm, AlarmClash, AlarmVersion};
+pub use cloud::{BundlePage, Cloud, CloudBundle, CloudError, Space};
 pub use error::{DingError, UserFacing, UserMessage};
 pub use recent_book::RecentBook;
 pub use recents::{Recent, SaveAnswer, SaveSuggestion};
@@ -29,10 +34,11 @@ pub use ring::{default_ring, vibration_pattern, vibrations, Ring, Sound, Vibrati
 pub use run_book::RunBook;
 pub use runs::{Run, RunOutcome, RunningTimer, Weekday};
 pub use set_book::SetBook;
-pub use sets::Set;
+pub use sets::{Set, SetClash, SetVersion};
 pub use store::{ChangeStore, StoreError};
+pub use sync::{sync_rules, syncs_to_cloud, SyncReport, SyncRules, Syncer};
 pub use timer_book::TimerBook;
-pub use timers::{Timer, TimerChange};
+pub use timers::{Timer, TimerChange, TimerClash, TimerVersion};
 pub use widget::Widget;
 
 uniffi::setup_scaffolding!();

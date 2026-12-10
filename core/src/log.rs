@@ -1,6 +1,7 @@
 //! One kind of data's change log on this device: read from the app's storage under its
 //! own key prefix, and extended by new saves. Each save is stored as one entry.
 
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 use change_graph::{record_all, Change, RecordEdit, Stamp};
@@ -9,13 +10,30 @@ use serde::{de::DeserializeOwned, Serialize};
 use crate::error::DingError;
 use crate::store::ChangeStore;
 use crate::stored::{decode, encode, save_key};
+use crate::versions::{restore_edit, settle_edit};
 
 pub struct Log<E> {
     store: Arc<dyn ChangeStore>,
     device: String,
     prefix: &'static str,
     changes: Mutex<Vec<Change<E>>>,
-    unreadable: u32,
+    unreadable: AtomicU32,
+}
+
+/// Every change stored under `prefix`, and how many saves couldn't be read.
+fn read_all<E: DeserializeOwned>(
+    store: &dyn ChangeStore,
+    prefix: &str,
+) -> Result<(Vec<Change<E>>, u32), DingError> {
+    let mut changes = Vec::new();
+    let mut unreadable = 0;
+    for bytes in store.values_under(prefix.to_string())? {
+        match decode(&bytes) {
+            Ok(saved) => changes.extend(saved),
+            Err(_) => unreadable += 1,
+        }
+    }
+    Ok((changes, unreadable))
 }
 
 impl<E: Serialize + DeserializeOwned + Clone> Log<E> {
@@ -26,27 +44,35 @@ impl<E: Serialize + DeserializeOwned + Clone> Log<E> {
         prefix: &'static str,
         device: String,
     ) -> Result<Self, DingError> {
-        let mut changes = Vec::new();
-        let mut unreadable = 0;
-        for bytes in store.values_under(prefix.to_string())? {
-            match decode(&bytes) {
-                Ok(saved) => changes.extend(saved),
-                Err(_) => unreadable += 1,
-            }
-        }
+        let (changes, unreadable) = read_all(store.as_ref(), prefix)?;
         Ok(Log {
             store,
             device,
             prefix,
             changes: Mutex::new(changes),
-            unreadable,
+            unreadable: AtomicU32::new(unreadable),
         })
+    }
+
+    /// Reads the stored saves again, taking in those that arrived in storage from
+    /// elsewhere (another device, through sync) since the log was opened.
+    pub fn reload(&self) -> Result<(), DingError> {
+        let mut changes = self.changes.lock().expect("change log lock");
+        let (stored, unreadable) = read_all(self.store.as_ref(), self.prefix)?;
+        *changes = stored;
+        self.unreadable.store(unreadable, Ordering::Relaxed);
+        Ok(())
+    }
+
+    /// This device's name in the changes it records.
+    pub fn device(&self) -> &str {
+        &self.device
     }
 
     /// How many stored saves couldn't be read (damaged, or from a newer app). They are
     /// left in storage untouched and skipped.
     pub fn unreadable(&self) -> u32 {
-        self.unreadable
+        self.unreadable.load(Ordering::Relaxed)
     }
 
     /// Reads the log as it is now.
@@ -95,4 +121,18 @@ pub fn edits_of<E>(
             edit,
         })
         .collect()
+}
+
+impl<E: Serialize + DeserializeOwned + Clone> Log<E> {
+    /// Settles a clash on the version change `change_id` made.
+    pub fn settle(&self, change_id: &str, at_ms: f64) -> Result<(), DingError> {
+        self.save(at_ms, |changes| {
+            Ok((vec![settle_edit(changes, change_id)?], ()))
+        })
+    }
+
+    /// Brings back a record that was deleted while it was being changed elsewhere.
+    pub fn restore(&self, record_id: &str, at_ms: f64) -> Result<(), DingError> {
+        self.save(at_ms, |_| Ok((vec![restore_edit(record_id)], ())))
+    }
 }

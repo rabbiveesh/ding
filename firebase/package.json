@@ -1,0 +1,15 @@
+{
+  "name": "ding-firebase",
+  "private": true,
+  "type": "module",
+  "description": "Ding's Firestore access rules, and their tests against the Firestore emulator.",
+  "scripts": {
+    "test": "firebase emulators:exec --only firestore --project demo-ding \"node --test\"",
+    "deploy": "firebase deploy --only firestore:rules --project ding-2cdc2"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "6.0.0",
+    "firebase": "13.5.0",
+    "firebase-tools": "15.39.0"
+  }
+}

@@ -10,8 +10,11 @@ import app.ding.core.Set
 import app.ding.core.SetBook
 import app.ding.core.Timer
 import app.ding.core.TimerBook
+import app.ding.core.TimerClash
+import app.ding.core.TimerVersion
 import app.ding.running.Rings
 import app.ding.running.RunningTimers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -19,6 +22,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 /** The main screen's state: what the core says, plus what to tell the user. */
 class TimersViewModel(
@@ -26,10 +30,21 @@ class TimersViewModel(
     private val setBook: SetBook,
     private val runs: RunningTimers,
     private val rings: Rings,
-    private val recentBook: RecentBook
+    private val recentBook: RecentBook,
+    tookIn: Flow<Long>
 ) : ViewModel() {
     private val _timers = MutableStateFlow(book.timers())
     val timers: StateFlow<List<Timer>> = _timers.asStateFlow()
+
+    private val _clashes = MutableStateFlow(book.clashes())
+
+    /** Timers changed in the same way on two phones at once: the versions to pick from. */
+    val clashes: StateFlow<List<TimerClash>> = _clashes.asStateFlow()
+
+    private val _deletedWhileEdited = MutableStateFlow(book.deletedWhileEdited())
+
+    /** Timers deleted on one phone while another was changing them: stay deleted, or come back? */
+    val deletedWhileEdited: StateFlow<List<Timer>> = _deletedWhileEdited.asStateFlow()
 
     private val _sets = MutableStateFlow(setBook.sets())
 
@@ -86,6 +101,15 @@ class TimersViewModel(
         answers.value++
     }
 
+    /** Picks one of two versions of a timer. */
+    fun settle(version: TimerVersion) = edit { book.settle(version.changeId, now()) }
+
+    /** Brings back a timer deleted on another phone while it was being changed. */
+    fun restore(timer: Timer) = edit { book.restore(timer.id, now()) }
+
+    /** Agrees that a timer deleted while it was being changed stays deleted. */
+    fun keepDeleted(timer: Timer) = delete(timer)
+
     fun addMinute(timer: RunningTimer) = edit { runs.addTime(timer.runId, 60u) }
 
     /** Stops a running timer, or dismisses a ringing one. */
@@ -98,10 +122,27 @@ class TimersViewModel(
         } catch (e: DingException) {
             _error.value = e.userMessage
         }
-        _timers.value = book.timers()
+        readTimers()
         // Saved timers changed (or a run did): the widget shows both.
         rings.refresh()
     }
 
+    private fun readTimers() {
+        _timers.value = book.timers()
+        _clashes.value = book.clashes()
+        _deletedWhileEdited.value = book.deletedWhileEdited()
+    }
+
     private fun now() = System.currentTimeMillis().toDouble()
+
+    init {
+        // Other phones' saves arrived: read everything again.
+        viewModelScope.launch {
+            tookIn.collect {
+                refreshSets()
+                answers.value++
+                readTimers()
+            }
+        }
+    }
 }

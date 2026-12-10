@@ -8,12 +8,14 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import app.ding.sync.SyncSchedule
 import app.ding.ui.AlarmsScreen
 import app.ding.ui.AlarmsViewModel
 import app.ding.ui.CantOpenScreen
 import app.ding.ui.DingTheme
 import app.ding.ui.SetsScreen
 import app.ding.ui.SetsViewModel
+import app.ding.ui.SyncScreen
 import app.ding.ui.TimersScreen
 import app.ding.ui.TimersViewModel
 import app.ding.ui.userMessage
@@ -39,23 +41,31 @@ class MainActivity : ComponentActivity() {
                                             books.sets,
                                             books.running,
                                             books.rings,
-                                            books.recents
+                                            books.recents,
+                                            tookInUpdates()
                                         )
                                     },
                                     onOpenSets = { nav.navigate(SETS) },
-                                    onOpenAlarms = { nav.navigate(ALARMS) }
+                                    onOpenAlarms = { nav.navigate(ALARMS) },
+                                    onOpenSync = { nav.navigate(SYNC) }
                                 )
                             }
                             composable(ALARMS) {
                                 AlarmsScreen(
                                     viewModel {
-                                        AlarmsViewModel(books.alarms, books.sets)
+                                        AlarmsViewModel(books.alarms, books.sets, tookInUpdates())
                                     },
                                     onBack = { nav.popBackStack() }
                                 )
                             }
                             composable(SETS) {
-                                SetsScreen(viewModel { SetsViewModel(books.sets) }, onBack = { nav.popBackStack() })
+                                SetsScreen(
+                                    viewModel { SetsViewModel(books.sets, tookInUpdates()) },
+                                    onBack = { nav.popBackStack() }
+                                )
+                            }
+                            composable(SYNC) {
+                                SyncScreen(onBack = { nav.popBackStack() })
                             }
                         }
                     }
@@ -65,9 +75,21 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // Pull what the other devices did when the app comes back; push what was done here when it goes.
+    override fun onStart() {
+        super.onStart()
+        SyncSchedule.now(this)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        SyncSchedule.now(this)
+    }
+
     private companion object {
         const val TIMERS = "timers"
         const val SETS = "sets"
         const val ALARMS = "alarms"
+        const val SYNC = "sync"
     }
 }

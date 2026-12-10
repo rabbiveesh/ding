@@ -37,6 +37,10 @@ pub trait ChangeStore: Send + Sync {
     fn put(&self, key: String, value: Vec<u8>) -> Result<(), StoreError>;
     /// Every value whose key starts with `prefix`.
     fn values_under(&self, prefix: String) -> Result<Vec<Vec<u8>>, StoreError>;
+    /// Every key that starts with `prefix`.
+    fn keys_under(&self, prefix: String) -> Result<Vec<String>, StoreError>;
+    /// The value under `key`, if there is one.
+    fn get(&self, key: String) -> Result<Option<Vec<u8>>, StoreError>;
 }
 
 #[cfg(test)]
@@ -64,6 +68,19 @@ pub mod memory {
                 .map(|(_, value)| value.clone())
                 .collect())
         }
+        fn keys_under(&self, prefix: String) -> Result<Vec<String>, StoreError> {
+            Ok(self
+                .0
+                .lock()
+                .unwrap()
+                .keys()
+                .filter(|key| key.starts_with(&prefix))
+                .cloned()
+                .collect())
+        }
+        fn get(&self, key: String) -> Result<Option<Vec<u8>>, StoreError> {
+            Ok(self.0.lock().unwrap().get(&key).cloned())
+        }
     }
 
     /// A store whose every save fails, as on a full disk.
@@ -77,6 +94,12 @@ pub mod memory {
         }
         fn values_under(&self, _: String) -> Result<Vec<Vec<u8>>, StoreError> {
             Ok(vec![])
+        }
+        fn keys_under(&self, _: String) -> Result<Vec<String>, StoreError> {
+            Ok(vec![])
+        }
+        fn get(&self, _: String) -> Result<Option<Vec<u8>>, StoreError> {
+            Ok(None)
         }
     }
 }

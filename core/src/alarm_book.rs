@@ -10,7 +10,10 @@ use crate::alarm_here::{
     alarms_here, dismiss_edits, missed_edits, next_ring_here, ring_here_edits, ringing_since,
     snooze_edits, AlarmRules, HereEdit,
 };
-use crate::alarms::{alarm_edits, alarms, checked, Alarm, AlarmEdit, AlarmError};
+use crate::alarms::{
+    alarm_clashes, alarm_edits, alarms, alarms_deleted_while_edited, checked, Alarm, AlarmClash,
+    AlarmEdit, AlarmError,
+};
 use crate::error::DingError;
 use crate::log::{edits_of, Log};
 use crate::ring::{ring_with, Ring, Sound};
@@ -71,6 +74,33 @@ impl AlarmBook {
     /// How many stored saves of alarms this app couldn't read.
     pub fn unreadable_saves(&self) -> u32 {
         self.alarms.unreadable() + self.here.unreadable()
+    }
+
+    /// Takes in saves that arrived in storage from elsewhere (through sync).
+    pub fn reload(&self) -> Result<(), DingError> {
+        self.alarms.reload()?;
+        self.here.reload()
+    }
+
+    /// Alarms changed in the same way on two phones that hadn't seen each other's change.
+    pub fn clashes(&self) -> Vec<AlarmClash> {
+        self.alarms.read(alarm_clashes)
+    }
+
+    /// Alarms deleted on one phone while another was still changing them, as they were:
+    /// the user decides whether they stay deleted.
+    pub fn deleted_while_edited(&self) -> Vec<Alarm> {
+        self.alarms.read(alarms_deleted_while_edited)
+    }
+
+    /// Settles a clash on the version `change_id` made.
+    pub fn settle(&self, change_id: String, at_ms: f64) -> Result<(), DingError> {
+        self.alarms.settle(&change_id, at_ms)
+    }
+
+    /// Brings back an alarm that was deleted while it was being changed elsewhere.
+    pub fn restore(&self, alarm_id: String, at_ms: f64) -> Result<(), DingError> {
+        self.alarms.restore(&alarm_id, at_ms)
     }
 
     /// Every alarm, by time of day, with whether and when it next rings here.

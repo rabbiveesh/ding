@@ -54,7 +54,8 @@ Android only. Timers and alarms. No stopwatch, no Wear OS.
 - A household is shared with a second person, invited by email. Sets are private by default and can be shared.
 - Sets can move between private and shared in either direction. Moving to shared: the other person sees it appear. Moving to private: it disappears from their view; their run history is kept.
 - No push notifications. A subtle badge marks new or changed content from the other person and auto-dismisses once seen.
-- Running timers are local only (not shared live).
+- Running timers are local only (not shared live): a run started on another phone shows up there as history once it syncs, and never rings here.
+- Sync is optional: signing in with Google (on the Sync screen) turns it on, signing out turns it off, and the phone keeps everything either way.
 
 ## 7. Custom sounds
 

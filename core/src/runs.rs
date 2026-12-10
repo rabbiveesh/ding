@@ -1,6 +1,8 @@
 //! Run history: every time a timer runs, as append-only records in the change log, and
 //! the rules for a run while it goes (adding time, stopping, ringing).
 
+use std::collections::BTreeSet;
+
 use change_graph::{merge, Change, Edit, Record};
 use jiff::tz::Offset;
 use jiff::Timestamp;
@@ -262,12 +264,22 @@ pub fn running(changes: &[RunChange], now_ms: f64) -> Vec<RunningTimer> {
     going
 }
 
-/// The next moment after `now_ms` at which a running timer rings, if any.
-pub fn next_ring_ms(changes: &[RunChange], now_ms: f64) -> Option<f64> {
-    running(changes, now_ms)
-        .into_iter()
+/// The next moment after `now_ms` at which one of the `running` timers rings, if any.
+pub fn next_ring_ms(running: &[RunningTimer], now_ms: f64) -> Option<f64> {
+    running
+        .iter()
         .map(|timer| timer.ends_at_ms)
         .find(|&ends| ends > now_ms)
+}
+
+/// The runs started on `device`. Only they run and ring there: runs synced from other
+/// devices are history, never timers going on this phone.
+pub fn started_on(changes: &[RunChange], device: &str) -> BTreeSet<String> {
+    changes
+        .iter()
+        .filter(|c| c.device == device && matches!(c.edit, Edit::Set(RunEdit::StartedAt(_))))
+        .map(|c| c.record_id.clone())
+        .collect()
 }
 
 /// What a run is to be started with.
@@ -502,8 +514,9 @@ mod tests {
         let mut log = vec![];
         start(&mut log, "short", 60, 0.0);
         start(&mut log, "long", 600, 0.0);
-        assert_eq!(next_ring_ms(&log, 0.0), Some(MINUTE));
-        assert_eq!(next_ring_ms(&log, 2.0 * MINUTE), Some(10.0 * MINUTE));
-        assert_eq!(next_ring_ms(&log, 11.0 * MINUTE), None);
+        let at = |now| next_ring_ms(&running(&log, now), now);
+        assert_eq!(at(0.0), Some(MINUTE));
+        assert_eq!(at(2.0 * MINUTE), Some(10.0 * MINUTE));
+        assert_eq!(at(11.0 * MINUTE), None);
     }
 }

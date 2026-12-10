@@ -5,6 +5,7 @@ use change_graph::{merge, Change, Edit, Record};
 use serde::{Deserialize, Serialize};
 
 use crate::ring::{Sound, Vibration};
+use crate::versions::{clashes, deleted_while_edited};
 
 /// A set, as the app shows it.
 #[derive(uniffi::Record, Clone, Debug, PartialEq)]
@@ -34,7 +35,7 @@ pub enum SetField {
 pub type SetChange = Change<SetEdit>;
 
 /// A set part-way through the log; it exists once it has a name.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct SetDraft {
     name: Option<String>,
     sound: Option<Sound>,
@@ -62,20 +63,63 @@ impl Record for SetDraft {
     }
 }
 
+impl SetDraft {
+    fn finish(self, id: String) -> Option<Set> {
+        Some(Set {
+            id,
+            name: self.name?,
+            sound: self.sound.unwrap_or(Sound::PhoneAlarm),
+            vibration: self.vibration.unwrap_or(Vibration::Standard),
+        })
+    }
+}
+
+/// One version of a set in a clash: settle on it by its change id. No set: deleted.
+#[derive(uniffi::Record, Clone, Debug, PartialEq)]
+pub struct SetVersion {
+    pub change_id: String,
+    pub set: Option<Set>,
+}
+
+/// A set changed in the same way on two devices that hadn't seen each other's change.
+#[derive(uniffi::Record, Clone, Debug, PartialEq)]
+pub struct SetClash {
+    pub set_id: String,
+    pub versions: Vec<SetVersion>,
+}
+
+/// Every set clash waiting for the user.
+pub fn set_clashes(changes: &[SetChange]) -> Vec<SetClash> {
+    clashes::<SetDraft>(changes)
+        .into_iter()
+        .filter_map(|clash| clash.finished(|draft, id| draft.finish(id)))
+        .map(|(set_id, versions)| SetClash {
+            set_id,
+            versions: versions
+                .into_iter()
+                .map(|v| SetVersion {
+                    change_id: v.change_id,
+                    set: v.record,
+                })
+                .collect(),
+        })
+        .collect()
+}
+
+/// Sets deleted on one device while another was still changing them, as they were.
+pub fn sets_deleted_while_edited(changes: &[SetChange]) -> Vec<Set> {
+    deleted_while_edited::<SetDraft>(changes)
+        .into_iter()
+        .filter_map(|(id, draft)| draft.finish(id))
+        .collect()
+}
+
 /// The sets the log adds up to, by name.
 pub fn sets(changes: &[SetChange]) -> Vec<Set> {
     let mut sets: Vec<Set> = merge::<SetDraft>(changes)
         .into_iter()
         .filter(|merged| !merged.deleted)
-        .filter_map(|merged| {
-            let draft = merged.record;
-            Some(Set {
-                id: merged.id,
-                name: draft.name?,
-                sound: draft.sound.unwrap_or(Sound::PhoneAlarm),
-                vibration: draft.vibration.unwrap_or(Vibration::Standard),
-            })
-        })
+        .filter_map(|merged| merged.record.finish(merged.id))
         .collect();
     sets.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
     sets

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Timers ring at the exact second: alarm-clock alarms. USE_EXACT_ALARM is granted to
          clock apps from Android 13; before that SCHEDULE_EXACT_ALARM is. -->
@@ -15,6 +16,8 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Sync with the cloud. -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <!-- Ding's data is in device-protected storage, and the parts that ring are direct-boot
          aware, so timers ring after a reboot even before the phone is first unlocked. -->
@@ -91,6 +94,19 @@
                 <action android:name="android.intent.action.TIME_SET" />
             </intent-filter>
         </receiver>
+
+        <!-- WorkManager (sync) starts on demand, through DingApp, not at process start: before
+             the first unlock its database isn't there yet. -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.work.WorkManagerInitializer"
+                android:value="androidx.startup"
+                tools:node="remove" />
+        </provider>
     </application>
 
 </manifest>
