@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -51,7 +53,7 @@ fun SyncScreen(onBack: () -> Unit) {
         }
     ) { padding ->
         Column(
-            Modifier.fillMaxSize().padding(padding).padding(16.dp),
+            Modifier.fillMaxSize().padding(padding).padding(16.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             val signedIn = user
@@ -80,6 +82,7 @@ fun SyncScreen(onBack: () -> Unit) {
                     OutlinedButton(onClick = { Account.signOut(context) }) { Text(stringResource(R.string.sign_out)) }
                 }
                 Text(stringResource(R.string.sign_out_keeps_data), style = MaterialTheme.typography.bodySmall)
+                HouseholdSection(signedIn)
             }
         }
     }

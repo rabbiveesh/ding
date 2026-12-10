@@ -49,8 +49,10 @@ import app.ding.core.AlarmClash
 import app.ding.core.AlarmOnPhone
 import app.ding.core.AlarmVersion
 import app.ding.core.DingException
+import app.ding.core.Kind
 import app.ding.core.Set
 import app.ding.core.SetBook
+import app.ding.core.Sharing
 import app.ding.core.Sound
 import app.ding.core.Weekday
 import app.ding.running.PhoneAlarms
@@ -65,8 +67,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /** The alarms screen's state. */
-class AlarmsViewModel(private val alarms: PhoneAlarms, private val setBook: SetBook, tookIn: Flow<Long>) :
-    ViewModel() {
+class AlarmsViewModel(
+    private val alarms: PhoneAlarms,
+    private val setBook: SetBook,
+    private val sharing: Sharing,
+    tookIn: Flow<Long>
+) : ViewModel() {
     private val _list = MutableStateFlow(alarms.alarms())
 
     /** Every alarm, with whether and when it rings on this phone. */
@@ -74,6 +80,20 @@ class AlarmsViewModel(private val alarms: PhoneAlarms, private val setBook: SetB
 
     private val _sets = MutableStateFlow(setBook.sets())
     val sets: StateFlow<List<Set>> = _sets.asStateFlow()
+
+    private val _news = MutableStateFlow(emptySet<String>())
+
+    /** What the other person added or changed since the user last looked. */
+    val news: StateFlow<kotlin.collections.Set<String>> = _news.asStateFlow()
+
+    /** The user is looking: what's new is marked, and counts as seen. */
+    fun lookedAt() {
+        try {
+            _news.value += sharing.takeNews(Kind.ALARMS)
+        } catch (_: DingException) {
+            // Only the marks are lost.
+        }
+    }
 
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
@@ -133,7 +153,12 @@ class AlarmsViewModel(private val alarms: PhoneAlarms, private val setBook: SetB
     }
 
     init {
-        viewModelScope.launch { tookIn.collect { refresh() } }
+        viewModelScope.launch {
+            tookIn.collect {
+                refresh()
+                lookedAt()
+            }
+        }
     }
 }
 
@@ -156,8 +181,10 @@ fun AlarmsScreen(viewModel: AlarmsViewModel, onBack: () -> Unit) {
     val deletedWhileEdited by viewModel.deletedWhileEdited.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf<AlarmEditing?>(null) }
     var picking by remember { mutableStateOf<AlarmClash?>(null) }
+    val news by viewModel.news.collectAsStateWithLifecycle()
     LifecycleResumeEffect(Unit) {
         viewModel.refresh()
+        viewModel.lookedAt()
         onPauseOrDispose { }
     }
     Scaffold(
@@ -192,6 +219,7 @@ fun AlarmsScreen(viewModel: AlarmsViewModel, onBack: () -> Unit) {
                     onPhone,
                     sets,
                     clash = clashes.firstOrNull { it.alarmId == onPhone.alarm.id },
+                    isNew = onPhone.alarm.id in news,
                     onPickVersion = { picking = it },
                     onEdit = { editing = AlarmEditing.Existing(onPhone.alarm) },
                     onRingHere = { viewModel.setRingHere(onPhone.alarm, it) }
@@ -257,6 +285,7 @@ private fun AlarmRow(
     onPhone: AlarmOnPhone,
     sets: List<Set>,
     clash: AlarmClash?,
+    isNew: Boolean,
     onPickVersion: (AlarmClash) -> Unit,
     onEdit: () -> Unit,
     onRingHere: (Boolean) -> Unit
@@ -285,6 +314,7 @@ private fun AlarmRow(
             Column {
                 details.forEach { Text(it) }
                 clash?.let { VersionsMarker { onPickVersion(it) } }
+                if (isNew) NewMark()
                 Text(stringResource(R.string.ring_on_this_phone), style = MaterialTheme.typography.labelMedium)
             }
         },

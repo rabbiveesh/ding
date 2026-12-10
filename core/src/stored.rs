@@ -32,13 +32,16 @@ pub const SETS: &str = "sets:";
 /// The key prefix of answers to "Save this timer?".
 pub const RECENTS: &str = "recents:";
 
+/// The key prefix of whose each device is.
+pub const DEVICES: &str = "devices:";
+
 /// The key prefix of sync's own bookkeeping: what each cloud space is known to hold, and
 /// where pulling from it got to. Never shared.
 pub const SYNCED: &str = "synced:";
 
 /// The kinds of data that sync between devices, by key prefix. This phone's own alarm
 /// state and sync's bookkeeping stay on the phone.
-pub const SYNCED_KINDS: [&str; 5] = [TIMERS, SETS, ALARMS, RUNS, RECENTS];
+pub const SYNCED_KINDS: [&str; 6] = [TIMERS, SETS, ALARMS, RUNS, RECENTS, DEVICES];
 
 /// Whether the entry under `key` is one that syncs to the cloud.
 pub fn syncs(key: &str) -> bool {
@@ -52,6 +55,15 @@ pub fn save_parts(key: &str) -> Option<(&'static str, &str, f64)> {
     let (device, rest) = key[prefix.len()..].split_once('.')?;
     let (at, _) = rest.rsplit_once('.')?;
     Some((prefix, device, at.parse().ok()?))
+}
+
+/// The key of what the user has seen of the other person's changes (for the "new" marks):
+/// one entry, replaced whole. Never shared.
+pub const SEEN: &str = "seen";
+
+/// The device that made the save stored under `key`.
+pub fn device_of(key: &str) -> Option<&str> {
+    save_parts(key).map(|(_, device, _)| device)
 }
 
 /// The storage key of a save: its kind's prefix and its first change, which is unique.

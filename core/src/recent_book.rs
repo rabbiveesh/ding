@@ -106,7 +106,7 @@ mod tests {
     fn open(store: Arc<MemoryStore>) -> Phone {
         let device = "phone".to_string();
         let runs = RunBook::open(store.clone(), device.clone()).unwrap();
-        let timers = TimerBook::open(store.clone(), device.clone()).unwrap();
+        let timers = TimerBook::alone(store.clone(), &device);
         let recents =
             RecentBook::open(store.clone(), device, runs.clone(), timers.clone()).unwrap();
         Phone {

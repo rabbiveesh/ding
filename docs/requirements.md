@@ -51,9 +51,10 @@ Android only. Timers and alarms. No stopwatch, no Wear OS.
 
 - Saved timers, alarms, sets, recents and run history sync across the user's devices.
 - Edits are stored on the phone immediately. Pushing to the cloud is debounced: it happens when the app goes to the background or after a quiet period (about 30 s, configurable), as one batch, by a background job that waits for a network. Pulling happens on app start and on return to the foreground.
-- A household is shared with a second person, invited by email. Sets are private by default and can be shared.
+- A household is shared with a second person, invited by email (the email of their Google account, on the Sync screen). Sets are private by default and can be shared (a switch in the set's editor). Either person can stop sharing, which leaves the household.
 - Sets can move between private and shared in either direction. Moving to shared: the other person sees it appear. Moving to private: it disappears from their view; their run history is kept.
-- No push notifications. A subtle badge marks new or changed content from the other person and auto-dismisses once seen.
+- No push notifications. A subtle badge marks new or changed content from the other person and auto-dismisses once seen: a "New" mark on the timer, set or alarm when its screen is opened (the mark stays until the screen is next opened), and a dot on the Sets and Alarms buttons while something there is new.
+- A timer or alarm moved out of a shared set by one person becomes theirs and leaves the other's view, like a set taken back to private.
 - Running timers are local only (not shared live): a run started on another phone shows up there as history once it syncs, and never rings here.
 - Sync is optional: signing in with Google (on the Sync screen) turns it on, signing out turns it off, and the phone keeps everything either way.
 

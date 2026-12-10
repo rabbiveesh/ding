@@ -15,8 +15,9 @@ use serde::{Deserialize, Serialize};
 use crate::bundle::{decode_bundle, encode_bundle, into_bundles, sendable, BundleError, Entry};
 use crate::cloud::{Cloud, Space};
 use crate::error::DingError;
+use crate::routes::Routes;
 use crate::store::ChangeStore;
-use crate::stored::{save_parts, syncs, SYNCED, SYNCED_KINDS};
+use crate::stored::{save_parts, syncs, DEVICES, SYNCED, SYNCED_KINDS};
 
 /// What one sync did.
 #[derive(uniffi::Record, Clone, Debug, PartialEq, Default)]
@@ -85,8 +86,10 @@ impl Syncer {
         for space in &spaces {
             self.pull(cloud.as_ref(), space, &mut state, &mut report)?;
         }
+        // Where things go follows from everything on the phone, pulled saves included.
+        let routes = Routes::read(self.store.as_ref())?;
         for space in &spaces {
-            report.pushed += self.push(cloud.as_ref(), space, &mut state)?;
+            report.pushed += self.push(cloud.as_ref(), space, &routes, &mut state)?;
         }
         state.save(self.store.as_ref())?;
         Ok(report)
@@ -142,17 +145,33 @@ impl Syncer {
         }
     }
 
-    fn push(&self, cloud: &dyn Cloud, space: &Space, state: &mut State) -> Result<u32, DingError> {
+    fn push(
+        &self,
+        cloud: &dyn Cloud,
+        space: &Space,
+        routes: &Routes,
+        state: &mut State,
+    ) -> Result<u32, DingError> {
         let mut missing = Vec::new();
         for prefix in SYNCED_KINDS {
             for key in self.store.keys_under(prefix.to_string())? {
-                if belongs_in(space, &key) && !state.holds(space, &key) {
-                    if let Some(value) = self.store.get(key.clone())? {
-                        let entry = Entry { key, value };
-                        if sendable(&entry) {
-                            missing.push(entry);
-                        }
+                if state.holds(space, &key) {
+                    continue;
+                }
+                let Some(value) = self.store.get(key.clone())? else {
+                    continue;
+                };
+                let belongs = match space {
+                    Space::User { .. } => true,
+                    // Whose each device is goes to every household, so the other person can
+                    // tell the user's changes from their own.
+                    Space::Household { id } => {
+                        key.starts_with(DEVICES) || routes.households_for(&key, &value).contains(id)
                     }
+                };
+                let entry = Entry { key, value };
+                if belongs && sendable(&entry) {
+                    missing.push(entry);
                 }
             }
         }
@@ -172,13 +191,20 @@ impl Syncer {
     }
 }
 
-/// Whether the save stored under `key` belongs in `space`. Everything that syncs goes to
-/// the user's own space.
-fn belongs_in(space: &Space, key: &str) -> bool {
-    match space {
-        Space::User { .. } => syncs(key),
-        Space::Household { .. } => false,
-    }
+/// The keys a household's space is known to hold (sent there, or taken from there).
+pub(crate) fn held_in_household(
+    store: &dyn ChangeStore,
+    household: &str,
+) -> Result<BTreeSet<String>, DingError> {
+    let space = Space::Household {
+        id: household.to_string(),
+    };
+    // Households are kept key by key (no high-water mark), so no device is needed.
+    Ok(State::read(store, "")?
+        .spaces
+        .remove(&space.name())
+        .map(|s| s.keys)
+        .unwrap_or_default())
 }
 
 /// The key of sync's bookkeeping: one entry, replaced whole each time it changes.
@@ -456,7 +482,7 @@ mod tests {
     fn phone(name: &str) -> Phone {
         let store = Arc::new(MemoryStore::default());
         Phone {
-            timers: TimerBook::open(store.clone(), name.to_string()).unwrap(),
+            timers: TimerBook::alone(store.clone(), name),
             syncer: Syncer::new(store.clone(), name.to_string()),
             store,
         }
@@ -516,7 +542,7 @@ mod tests {
     fn whether_an_alarm_rings_on_this_phone_never_leaves_the_phone() {
         let cloud = FakeCloud::new();
         let a = phone("a");
-        let sets = SetBook::open(a.store.clone(), "a".to_string(), a.timers.clone()).unwrap();
+        let sets = SetBook::open(a.timers.sharing(), a.timers.clone()).unwrap();
         let alarms = AlarmBook::open(a.store.clone(), "a".to_string(), sets).unwrap();
         alarms
             .add_alarm(Some("Up".to_string()), 7 * 60, vec![], None, None, 1.0)

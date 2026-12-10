@@ -14,6 +14,8 @@ pub struct Set {
     pub name: String,
     pub sound: Sound,
     pub vibration: Vibration,
+    /// The household it is shared with; none while it is private.
+    pub household: Option<String>,
 }
 
 /// One field of a set, set to a new value.
@@ -23,6 +25,8 @@ pub enum SetEdit {
     Name(String),
     Sound(Sound),
     Vibration(Vibration),
+    /// Shared with a household, or (none) private to whoever made this change.
+    Household(Option<String>),
 }
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -30,6 +34,7 @@ pub enum SetField {
     Name,
     Sound,
     Vibration,
+    Household,
 }
 
 pub type SetChange = Change<SetEdit>;
@@ -40,6 +45,7 @@ pub struct SetDraft {
     name: Option<String>,
     sound: Option<Sound>,
     vibration: Option<Vibration>,
+    household: Option<String>,
 }
 
 impl Record for SetDraft {
@@ -51,6 +57,7 @@ impl Record for SetDraft {
             SetEdit::Name(_) => SetField::Name,
             SetEdit::Sound(_) => SetField::Sound,
             SetEdit::Vibration(_) => SetField::Vibration,
+            SetEdit::Household(_) => SetField::Household,
         }
     }
 
@@ -59,17 +66,24 @@ impl Record for SetDraft {
             SetEdit::Name(name) => self.name = Some(name.clone()),
             SetEdit::Sound(sound) => self.sound = Some(sound.clone()),
             SetEdit::Vibration(vibration) => self.vibration = Some(*vibration),
+            SetEdit::Household(household) => self.household = household.clone(),
         }
     }
 }
 
 impl SetDraft {
+    /// The household it is shared with, if any.
+    pub fn household(&self) -> Option<&String> {
+        self.household.as_ref()
+    }
+
     fn finish(self, id: String) -> Option<Set> {
         Some(Set {
             id,
             name: self.name?,
             sound: self.sound.unwrap_or(Sound::PhoneAlarm),
             vibration: self.vibration.unwrap_or(Vibration::Standard),
+            household: self.household,
         })
     }
 }
@@ -137,6 +151,12 @@ pub fn set_edits(before: Option<&Set>, after: &Set) -> Vec<Edit<SetEdit>> {
     }
     if before.map(|s| s.vibration) != Some(after.vibration) {
         edits.push(Edit::Set(SetEdit::Vibration(after.vibration)));
+    }
+    // A new set is private without saying so; only a change of household is recorded.
+    if before.map_or(after.household.is_some(), |s| {
+        s.household != after.household
+    }) {
+        edits.push(Edit::Set(SetEdit::Household(after.household.clone())));
     }
     edits
 }

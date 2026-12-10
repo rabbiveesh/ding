@@ -58,9 +58,17 @@ cd firebase && npx firebase-tools deploy --only firestore:rules --project ding-2
 - `users/{uid}/bundles/{id}`: the user's own saves, in bundles (`core/src/bundle.rs`):
   `data` (the bundle's bytes), `at` (when the cloud took it in), `by` (who sent it).
   Immutable once written.
+- `households/{id}`: the people sharing sets: `members` (uids, at most two) and `emails`
+  (uid to email). Each person adds or removes only themselves; joining needs an invite.
+- `households/{id}/bundles/{id}`: the saves of what is shared with the household (sets
+  shared with it, their timers and alarms and runs), plus whose each device is. Members only.
+- `invites/{email}`: an invite to join a household, by the invitee's email in lower case:
+  `household`, `from` (uid), `fromEmail`. One waits per invitee; the invitee or the sender
+  can delete it.
 - `usage/{uid}`: what the user has uploaded, raised in the same write as every upload:
   `bytes`, `last` (the upload that last raised it), `windowStart` and `writes` (uploads in
-  the current hour, counted from the window's start by the server's clock).
+  the current hour, counted from the window's start by the server's clock). Starting a
+  household and inviting count as uploads of no bytes.
 
 ## App Check
 

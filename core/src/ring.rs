@@ -113,6 +113,7 @@ mod tests {
                 id: "chime".to_string(),
             },
             vibration: Vibration::Heartbeat,
+            household: None,
         }
     }
 

@@ -93,6 +93,27 @@
     <string name="synced_at">Synced at %1$s</string>
     <string name="synced_at_needs_update">Synced at %1$s. Another phone has a newer version of Ding: update this one to get everything.</string>
 
+    <!-- Households: sharing sets with a second person -->
+    <string name="household">Sharing</string>
+    <string name="household_loading">Looking up who you share with…</string>
+    <string name="household_failed">Couldn\'t reach the cloud to check sharing. Try again when you\'re online.</string>
+    <string name="household_why">Share sets with one other person: invite them by the email of their Google account.</string>
+    <string name="household_email">Their email</string>
+    <string name="household_invite">Invite</string>
+    <string name="household_waiting">Waiting for %1$s to sign in to Ding and join.</string>
+    <string name="household_cancel_invite">Cancel invite</string>
+    <string name="household_invited">%1$s invited you to share sets.</string>
+    <string name="household_join">Join</string>
+    <string name="household_decline">Decline</string>
+    <string name="household_sharing_with">Sharing with %1$s</string>
+    <string name="household_how_to_share">Choose which sets to share in each set\'s editor.</string>
+    <string name="household_leave">Stop sharing</string>
+    <string name="household_leave_why">Stopping takes the sets you made back to private; the ones the other person made stay with them.</string>
+    <string name="share_set">Share with your household</string>
+    <string name="shared">Shared</string>
+    <string name="new_mark">New</string>
+    <string name="with_new_mark">%1$s •</string>
+
     <!-- Two versions of one thing, made on two phones at once -->
     <string name="two_versions">Two versions</string>
     <string name="pick_a_version">Pick a version</string>

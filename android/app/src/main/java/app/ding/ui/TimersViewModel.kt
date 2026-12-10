@@ -3,11 +3,13 @@ package app.ding.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.ding.core.DingException
+import app.ding.core.Kind
 import app.ding.core.Recent
 import app.ding.core.RecentBook
 import app.ding.core.RunningTimer
 import app.ding.core.Set
 import app.ding.core.SetBook
+import app.ding.core.Sharing
 import app.ding.core.Timer
 import app.ding.core.TimerBook
 import app.ding.core.TimerClash
@@ -31,6 +33,7 @@ class TimersViewModel(
     private val runs: RunningTimers,
     private val rings: Rings,
     private val recentBook: RecentBook,
+    private val sharing: Sharing,
     tookIn: Flow<Long>
 ) : ViewModel() {
     private val _timers = MutableStateFlow(book.timers())
@@ -65,6 +68,34 @@ class TimersViewModel(
     val recents: StateFlow<List<Recent>> =
         combine(running, timers, answers) { _, _, _ -> recentBook.recents(now()) }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), recentBook.recents(now()))
+
+    private val _news = MutableStateFlow(emptySet<String>())
+
+    /** What the other person added or changed since the user last looked. */
+    val news: StateFlow<kotlin.collections.Set<String>> = _news.asStateFlow()
+
+    /** The user is looking: what's new is marked, and counts as seen. */
+    fun lookedAt() {
+        readElsewhereNews()
+        try {
+            _news.value += sharing.takeNews(Kind.TIMERS)
+        } catch (_: DingException) {
+            // Only the marks are lost.
+        }
+    }
+
+    private val _elsewhereNews = MutableStateFlow(Pair(false, false))
+
+    /** Whether the other person added or changed sets, and alarms, since the user last looked there. */
+    val elsewhereNews: StateFlow<Pair<Boolean, Boolean>> = _elsewhereNews.asStateFlow()
+
+    private fun readElsewhereNews() {
+        _elsewhereNews.value = try {
+            sharing.hasNews(Kind.SETS) to sharing.hasNews(Kind.ALARMS)
+        } catch (_: DingException) {
+            false to false
+        }
+    }
 
     private val _error = MutableStateFlow<String?>(null)
 
@@ -142,6 +173,7 @@ class TimersViewModel(
                 refreshSets()
                 answers.value++
                 readTimers()
+                lookedAt()
             }
         }
     }
