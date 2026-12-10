@@ -2,11 +2,13 @@
 //! current state. Pure functions over data, plus one narrow boundary (`ChangeStore`)
 //! through which the app hands in the stored log. No I/O of its own.
 
+mod error;
 mod stored;
 mod timer_book;
 mod timers;
 
-pub use timer_book::{ChangeStore, StoreError, TimerBook, TimerBookError};
+pub use error::{DingError, UserFacing};
+pub use timer_book::{ChangeStore, StoreError, TimerBook};
 pub use timers::{Timer, TimerChange};
 
 uniffi::setup_scaffolding!();

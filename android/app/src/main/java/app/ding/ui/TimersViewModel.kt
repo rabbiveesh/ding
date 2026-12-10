@@ -1,9 +1,9 @@
 package app.ding.ui
 
 import androidx.lifecycle.ViewModel
+import app.ding.core.DingException
 import app.ding.core.Timer
 import app.ding.core.TimerBook
-import app.ding.core.TimerBookException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -29,8 +29,8 @@ class TimersViewModel(private val book: TimerBook) : ViewModel() {
         try {
             block()
             _error.value = null
-        } catch (e: TimerBookException) {
-            _error.value = e.userMessage()
+        } catch (e: DingException) {
+            _error.value = e.userMessage
         }
         _timers.value = book.timers()
     }

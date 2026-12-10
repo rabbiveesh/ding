@@ -20,7 +20,7 @@ class MainActivity : ComponentActivity() {
             DingTheme {
                 when (book) {
                     is OpenedTimerBook.Ready -> TimersScreen(viewModel { TimersViewModel(book.book) })
-                    is OpenedTimerBook.Failed -> CantOpenScreen(book.error.userMessage())
+                    is OpenedTimerBook.Failed -> CantOpenScreen(book.error.userMessage)
                 }
             }
         }
