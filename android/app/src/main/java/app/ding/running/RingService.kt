@@ -20,7 +20,7 @@ import app.ding.sets
  * ringing, until dismissed. It keeps nothing of its own: each start re-reads what is going
  * from the core.
  */
-class RunningTimersService : Service() {
+class RingService : Service() {
     private lateinit var ringer: Ringer
     private lateinit var notifications: NotificationManagerCompat
 
@@ -39,7 +39,7 @@ class RunningTimersService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val going = rings()?.now() ?: Going(emptyList(), emptyList())
-        ServiceCompat.startForeground(this, SUMMARY_ID, TimerNotifications.summary(this, going), foregroundType())
+        ServiceCompat.startForeground(this, SUMMARY_ID, RingNotifications.summary(this, going), foregroundType())
         if (going.isEmpty) {
             ringer.stop()
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
@@ -59,13 +59,13 @@ class RunningTimersService : Service() {
             val key = "timer/${timer.runId}/${timer.ringing}"
             val notification =
                 if (timer.ringing) {
-                    TimerNotifications.ringing(this, timer)
+                    RingNotifications.ringing(this, timer)
                 } else {
-                    TimerNotifications.counting(this, timer)
+                    RingNotifications.counting(this, timer)
                 }
             key to notification
         } + going.alarms.associate { alarm ->
-            "alarm/${alarm.alarmId}/${alarm.sinceMs}" to TimerNotifications.alarmRinging(this, alarm)
+            "alarm/${alarm.alarmId}/${alarm.sinceMs}" to RingNotifications.alarmRinging(this, alarm)
         }
         shown.forEach { (key, notification) -> notifications.notify(ids.getOrPut(key) { nextId++ }, notification) }
         (ids.keys - shown.keys).forEach { key -> ids.remove(key)?.let(notifications::cancel) }
@@ -100,7 +100,7 @@ class RunningTimersService : Service() {
         /** Starts the service, or has it re-read what is going; it stops itself once nothing is. */
         fun refresh(context: Context, anyGoing: Boolean) {
             if (anyGoing || isRunning) {
-                ContextCompat.startForegroundService(context, Intent(context, RunningTimersService::class.java))
+                ContextCompat.startForegroundService(context, Intent(context, RingService::class.java))
             }
         }
     }

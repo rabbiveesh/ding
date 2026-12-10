@@ -12,9 +12,9 @@ import app.ding.data.DeviceId
 import app.ding.data.FileChangeStore
 import app.ding.data.PhoneStorage
 import app.ding.running.PhoneAlarms
+import app.ding.running.RingNotifications
 import app.ding.running.Rings
 import app.ding.running.RunningTimers
-import app.ding.running.TimerNotifications
 
 /** This phone's timers, sets, runs, recents and alarms, opened from their change logs, or why they couldn't be. */
 sealed interface OpenedBooks {
@@ -57,7 +57,7 @@ class DingApp : Application() {
     override fun onCreate() {
         super.onCreate()
         PhoneStorage.moveOldData(this)
-        TimerNotifications.createChannels(this)
+        RingNotifications.createChannels(this)
     }
 }
 

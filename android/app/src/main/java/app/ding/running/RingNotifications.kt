@@ -15,8 +15,8 @@ import app.ding.ui.RingActivity
 import app.ding.ui.alarmTitle
 import app.ding.ui.displayName
 
-/** The notifications of running and ringing timers. */
-object TimerNotifications {
+/** The notifications of running timers and of ringing timers and alarms. */
+object RingNotifications {
     private const val RUNNING = "running"
     private const val RINGING = "ringing"
     private const val GROUP = "running_timers"

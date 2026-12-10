@@ -48,7 +48,7 @@ class Rings(private val context: Context, private val runs: RunBook, private val
     fun refresh() {
         val now = clock()
         RingAlarm.set(context, nextRingMs(now))
-        RunningTimersService.refresh(context, anyGoing = !going(now).isEmpty)
+        RingService.refresh(context, anyGoing = !going(now).isEmpty)
         changes.update { it + 1 }
     }
 

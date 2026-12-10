@@ -48,7 +48,7 @@
             android:turnScreenOn="true" />
 
         <service
-            android:name=".running.RunningTimersService"
+            android:name=".running.RingService"
             android:directBootAware="true"
             android:exported="false"
             android:foregroundServiceType="systemExempted" />
