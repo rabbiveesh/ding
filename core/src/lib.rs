@@ -2,6 +2,9 @@
 //! current state. Pure functions over data, plus one narrow boundary (`ChangeStore`)
 //! through which the app hands in the stored logs. No I/O of its own.
 
+mod alarm_book;
+mod alarm_here;
+mod alarms;
 mod error;
 mod log;
 mod recent_book;
@@ -16,6 +19,8 @@ mod stored;
 mod timer_book;
 mod timers;
 
+pub use alarm_book::{AlarmBook, AlarmOnPhone, RingingAlarm};
+pub use alarms::Alarm;
 pub use error::{DingError, UserFacing, UserMessage};
 pub use recent_book::RecentBook;
 pub use recents::{Recent, SaveAnswer, SaveSuggestion};

@@ -1,0 +1,32 @@
+package app.ding.running
+
+import app.ding.core.Alarm
+import app.ding.core.AlarmBook
+import app.ding.core.AlarmOnPhone
+import app.ding.core.Sound
+import app.ding.core.Weekday
+
+/** Alarms on this phone. The rules are the core's [AlarmBook]; every change re-sets the phone's alarm. */
+class PhoneAlarms(private val book: AlarmBook, private val rings: Rings) {
+    val unreadableSaves: UInt get() = book.unreadableSaves()
+
+    fun alarms(): List<AlarmOnPhone> = book.alarms(now(), phoneTimeZone())
+
+    fun add(name: String?, minuteOfDay: UShort, weekdays: List<Weekday>, setId: String?, sound: Sound?) =
+        changing { book.addAlarm(name, minuteOfDay, weekdays, setId, sound, now()) }
+
+    fun edit(alarm: Alarm) = changing { book.editAlarm(alarm, now()) }
+
+    fun delete(id: String) = changing { book.deleteAlarm(id, now()) }
+
+    /** Whether the alarm rings on this phone; other phones are untouched. */
+    fun setRingHere(id: String, on: Boolean) = changing { book.setRingHere(id, on, now()) }
+
+    fun dismiss(id: String) = changing { book.dismiss(id, now()) }
+
+    fun snooze(id: String) = changing { book.snooze(id, now()) }
+
+    private fun <T> changing(block: () -> T): T = block().also { rings.refresh() }
+
+    private fun now() = System.currentTimeMillis().toDouble()
+}

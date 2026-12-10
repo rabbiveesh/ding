@@ -2,6 +2,7 @@ package app.ding
 
 import android.app.Application
 import android.content.Context
+import app.ding.core.AlarmBook
 import app.ding.core.DingException
 import app.ding.core.RecentBook
 import app.ding.core.RunBook
@@ -10,13 +11,21 @@ import app.ding.core.TimerBook
 import app.ding.data.DeviceId
 import app.ding.data.FileChangeStore
 import app.ding.data.PhoneStorage
+import app.ding.running.PhoneAlarms
+import app.ding.running.RingNotifications
+import app.ding.running.Rings
 import app.ding.running.RunningTimers
-import app.ding.running.TimerNotifications
 
-/** This phone's saved timers and runs, opened from their change logs, or why they couldn't be. */
+/** This phone's timers, sets, runs, recents and alarms, opened from their change logs, or why they couldn't be. */
 sealed interface OpenedBooks {
-    data class Ready(val timers: TimerBook, val sets: SetBook, val running: RunningTimers, val recents: RecentBook) :
-        OpenedBooks
+    data class Ready(
+        val timers: TimerBook,
+        val sets: SetBook,
+        val running: RunningTimers,
+        val recents: RecentBook,
+        val alarms: PhoneAlarms,
+        val rings: Rings
+    ) : OpenedBooks
 
     data class Failed(val error: DingException) : OpenedBooks
 }
@@ -29,11 +38,16 @@ class DingApp : Application() {
             val device = DeviceId.of(this)
             val timers = TimerBook.open(store, device)
             val runs = RunBook.open(store, device)
+            val sets = SetBook.open(store, device, timers)
+            val alarms = AlarmBook.open(store, device, sets)
+            val rings = Rings(this, runs, alarms)
             OpenedBooks.Ready(
                 timers,
-                SetBook.open(store, device, timers),
-                RunningTimers(this, runs),
-                RecentBook.open(store, device, runs, timers)
+                sets,
+                RunningTimers(runs, rings),
+                RecentBook.open(store, device, runs, timers),
+                PhoneAlarms(alarms, rings),
+                rings
             )
         } catch (e: DingException) {
             OpenedBooks.Failed(e)
@@ -43,9 +57,18 @@ class DingApp : Application() {
     override fun onCreate() {
         super.onCreate()
         PhoneStorage.moveOldData(this)
-        TimerNotifications.createChannels(this)
+        RingNotifications.createChannels(this)
     }
 }
 
-/** The running timers, unless this phone's data couldn't be opened at all. */
-fun Context.runningTimers(): RunningTimers? = ((applicationContext as DingApp).books as? OpenedBooks.Ready)?.running
+private fun Context.ready() = (applicationContext as DingApp).books as? OpenedBooks.Ready
+
+/* Each of these is there unless this phone's data couldn't be opened at all. */
+
+fun Context.runningTimers(): RunningTimers? = ready()?.running
+
+fun Context.phoneAlarms(): PhoneAlarms? = ready()?.alarms
+
+fun Context.rings(): Rings? = ready()?.rings
+
+fun Context.sets(): SetBook? = ready()?.sets

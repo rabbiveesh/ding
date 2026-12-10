@@ -11,6 +11,8 @@ Android only. Timers and alarms. No stopwatch, no Wear OS.
 - Time can be added to or taken off a running timer (e.g. +1 min). On a timer that is already ringing, +1 min rings again a minute from now.
 - A running timer shows a live countdown in a notification, with +1 min and Stop, and keeps running (and ringing on time) after the phone restarts.
 - **Alarms ring only where someone opts in.** Opting in is per device and stays on that device: the device that creates an alarm is opted in; other devices (including the other person's phone, for an alarm in a shared set) see the alarm with a "ring on this phone" switch.
+- An alarm with no weekdays rings once: at the first time of day after it was set (or its time or days last changed, or it was switched on for this phone). It keeps its local time across clock changes; a time skipped by a clock change rings just after the gap. It follows the phone's time zone.
+- A ringing alarm rings until dismissed or snoozed. Snooze is 10 minutes. An alarm missed by more than 30 minutes while the phone was off is skipped when it starts, not rung late. Dismiss, snooze and "ring on this phone" are this phone's own, never synced.
 
 ## 2. Quick start and one-offs
 

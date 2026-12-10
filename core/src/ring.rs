@@ -80,17 +80,23 @@ impl Default for Ring {
 /// What the timer `timer_id` rings with (none: a one-off), given the saved timers and sets.
 pub fn ring_for(timer_id: Option<&str>, timers: &[Timer], sets: &[Set]) -> Ring {
     let timer = timer_id.and_then(|id| timers.iter().find(|t| t.id == id));
-    let set = timer
-        .and_then(|t| t.set_id.as_deref())
-        .and_then(|id| sets.iter().find(|s| s.id == id));
+    ring_with(
+        timer.and_then(|t| t.sound.as_ref()),
+        timer.and_then(|t| t.set_id.as_deref()),
+        sets,
+    )
+}
+
+/// What something with its own sound (if any) in the set `set_id` (if any) rings with:
+/// its own sound, else its set's; its set's vibration.
+pub fn ring_with(own_sound: Option<&Sound>, set_id: Option<&str>, sets: &[Set]) -> Ring {
+    let set = set_id.and_then(|id| sets.iter().find(|s| s.id == id));
     let inherited = set.map_or_else(Ring::default, |set| Ring {
         sound: set.sound.clone(),
         vibration: set.vibration,
     });
     Ring {
-        sound: timer
-            .and_then(|t| t.sound.clone())
-            .unwrap_or(inherited.sound),
+        sound: own_sound.cloned().unwrap_or(inherited.sound),
         vibration: inherited.vibration,
     }
 }

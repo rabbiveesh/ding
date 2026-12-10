@@ -19,6 +19,13 @@ pub const TIMERS: &str = "changes:";
 /// The key prefix of run history.
 pub const RUNS: &str = "runs:";
 
+/// The key prefix of alarms.
+pub const ALARMS: &str = "alarms:";
+
+/// The key prefix of this phone's own state for each alarm (whether it rings here, what
+/// has rung). Never shared: sync must leave it out.
+pub const ALARMS_HERE: &str = "alarms-here:";
+
 /// The key prefix of sets.
 pub const SETS: &str = "sets:";
 

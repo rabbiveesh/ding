@@ -48,7 +48,7 @@
             android:turnScreenOn="true" />
 
         <service
-            android:name=".running.RunningTimersService"
+            android:name=".running.RingService"
             android:directBootAware="true"
             android:exported="false"
             android:foregroundServiceType="systemExempted" />
@@ -64,6 +64,11 @@
             android:exported="false" />
 
         <receiver
+            android:name=".running.AlarmActionReceiver"
+            android:directBootAware="true"
+            android:exported="false" />
+
+        <receiver
             android:name=".running.RescheduleReceiver"
             android:directBootAware="true"
             android:exported="false">
@@ -71,6 +76,8 @@
                 <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
             </intent-filter>
         </receiver>
     </application>

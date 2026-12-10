@@ -29,35 +29,42 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.ding.R
 import app.ding.core.DingException
 import app.ding.core.RunningTimer
+import app.ding.phoneAlarms
+import app.ding.rings
+import app.ding.running.PhoneAlarms
+import app.ding.running.Rings
 import app.ding.running.RunningTimers
 import app.ding.runningTimers
 
-/** The full-screen ring, over the lock screen: every timer whose time is up, until dismissed. */
+/** The full-screen ring, over the lock screen: every alarm ringing and timer whose time is up, until dealt with. */
 class RingActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setShowWhenLocked(true)
         setTurnScreenOn(true)
+        val rings = rings() ?: return finish()
         val timers = runningTimers() ?: return finish()
+        val alarms = phoneAlarms() ?: return finish()
         setContent {
             DingTheme {
-                RingScreen(timers, onNoneRinging = ::finish)
+                RingScreen(rings, timers, alarms, onNoneRinging = ::finish)
             }
         }
     }
 }
 
 @Composable
-private fun RingScreen(timers: RunningTimers, onNoneRinging: () -> Unit) {
-    val running by timers.updates().collectAsStateWithLifecycle(timers.running())
-    val ringing = running.filter { it.ringing }
-    LaunchedEffect(ringing.isEmpty()) { if (ringing.isEmpty()) onNoneRinging() }
+private fun RingScreen(rings: Rings, timers: RunningTimers, alarms: PhoneAlarms, onNoneRinging: () -> Unit) {
+    val going by rings.updates().collectAsStateWithLifecycle(rings.now())
+    val ringing = going.timers.filter { it.ringing }
+    LaunchedEffect(going.anyRinging) { if (!going.anyRinging) onNoneRinging() }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.primaryContainer) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(48.dp, Alignment.CenterVertically),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            going.alarms.forEach { alarm -> RingingAlarm(alarm, alarms) }
             ringing.forEach { timer -> Ringing(timer, timers) }
         }
     }
@@ -73,6 +80,22 @@ private fun Ringing(timer: RunningTimer, timers: RunningTimers) {
                 Text(stringResource(R.string.add_minute), style = MaterialTheme.typography.titleLarge)
             }
             Button(onClick = { act { timers.stop(timer.runId) } }, Modifier.height(64.dp).fillMaxWidth(0.6f)) {
+                Text(stringResource(R.string.dismiss_timer), style = MaterialTheme.typography.titleLarge)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RingingAlarm(alarm: app.ding.core.RingingAlarm, alarms: PhoneAlarms) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Text(formatTimeOfDay(alarm.minuteOfDay), style = MaterialTheme.typography.displayLarge)
+        alarm.name?.let { Text(it, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center) }
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            OutlinedButton(onClick = { act { alarms.snooze(alarm.alarmId) } }, Modifier.height(64.dp)) {
+                Text(stringResource(R.string.snooze), style = MaterialTheme.typography.titleLarge)
+            }
+            Button(onClick = { act { alarms.dismiss(alarm.alarmId) } }, Modifier.height(64.dp).fillMaxWidth(0.6f)) {
                 Text(stringResource(R.string.dismiss_timer), style = MaterialTheme.typography.titleLarge)
             }
         }

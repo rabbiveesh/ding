@@ -10,12 +10,14 @@ import app.ding.core.Set
 import app.ding.core.SetBook
 import app.ding.core.Timer
 import app.ding.core.TimerBook
+import app.ding.running.Rings
 import app.ding.running.RunningTimers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
 /** The main screen's state: what the core says, plus what to tell the user. */
@@ -23,6 +25,7 @@ class TimersViewModel(
     private val book: TimerBook,
     private val setBook: SetBook,
     private val runs: RunningTimers,
+    rings: Rings,
     private val recentBook: RecentBook
 ) : ViewModel() {
     private val _timers = MutableStateFlow(book.timers())
@@ -39,7 +42,7 @@ class TimersViewModel(
 
     /** The timers going now, soonest to ring first. */
     val running: StateFlow<List<RunningTimer>> =
-        runs.updates().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), runs.running())
+        rings.updates().map { it.timers }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), runs.running())
 
     private val answers = MutableStateFlow(0)
 

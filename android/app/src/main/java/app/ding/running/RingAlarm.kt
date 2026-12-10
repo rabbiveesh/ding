@@ -7,7 +7,8 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import app.ding.MainActivity
-import app.ding.runningTimers
+import app.ding.core.DingException
+import app.ding.rings
 
 /** The one exact alarm the phone keeps: the next moment a running timer rings. */
 object RingAlarm {
@@ -39,23 +40,33 @@ object RingAlarm {
     }
 }
 
-/** A timer's time is up: let the service ring it. */
+/** A timer's or an alarm's time is up: let the service ring it. */
 class RingReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        context.runningTimers()?.refresh()
+        context.rings()?.refresh()
     }
 }
 
 /**
  * After a reboot (as soon as it finishes, before the first unlock) or an app update, the
- * phone has forgotten its alarms: set them again.
+ * phone has forgotten its alarms: set them again, skipping alarm rings missed while it was
+ * off. After a time zone or clock change, alarms ring at a different moment: set it again.
  */
 class RescheduleReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        val rings = context.rings() ?: return
         when (intent.action) {
             Intent.ACTION_LOCKED_BOOT_COMPLETED,
             Intent.ACTION_BOOT_COMPLETED,
-            Intent.ACTION_MY_PACKAGE_REPLACED -> context.runningTimers()?.refresh()
+            Intent.ACTION_MY_PACKAGE_REPLACED -> {
+                try {
+                    rings.skipMissed()
+                } catch (_: DingException) {
+                    // Couldn't save that they were missed: they ring late, which beats not at all.
+                }
+                rings.refresh()
+            }
+            Intent.ACTION_TIMEZONE_CHANGED, Intent.ACTION_TIME_CHANGED -> rings.refresh()
         }
     }
 }
