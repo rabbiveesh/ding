@@ -120,7 +120,10 @@ fun HouseholdSection(user: FirebaseUser) {
                 )
                 Button(
                     onClick = {
-                        act { households.invite(email) }
+                        // The address as typed now: the field is cleared before the invite
+                        // goes out on another thread.
+                        val to = email
+                        act { households.invite(to) }
                         email = ""
                     },
                     enabled = !busy && email.contains('@') && !email.trim().equals(user.email, ignoreCase = true)
