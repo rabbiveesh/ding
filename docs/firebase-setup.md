@@ -65,7 +65,7 @@ take a build from any of them, and only one certificate needs registering.
   adb exec-in run-as app.ding tar -C /data/user_de/0/app.ding -xf - < ding-phone.tar
   ```
 
-The fingerprints of the first laptop's default debug key are registered too, for now.
+Registered today: Ding's key (SHA-1 `2B:74:91:67:CA:EE:8F:C0:DC:ED:68:C9:7A:85:21:DB:07:56:49:72`) and, for now, the first laptop's default debug key (SHA-1 `4B:E4:70:B8:17:6D:AC:BD:12:80:FE:8A:28:CA:34:13:E1:64:86:C6`). Fingerprints are public; the key and its passwords never leave the laptops that build Ding.
 
 ## Access rules
 
