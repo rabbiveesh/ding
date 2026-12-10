@@ -97,8 +97,8 @@ class FirestoreCloudTest {
         val (timersB, syncB) = phone("b")
         val eggs = timersA.addTimer("Eggs", 420u, 1.0)
 
-        assertEquals(1u, syncA.sync(FirestoreCloud(db, uid), mine()).pushed)
-        assertEquals(1u, syncB.sync(FirestoreCloud(db, uid), mine()).pulled)
+        assertEquals(1u, syncA.sync(FirestoreCloud(db, uid), mine(), 0.0).pushed)
+        assertEquals(1u, syncB.sync(FirestoreCloud(db, uid), mine(), 0.0).pulled)
         timersB.reload()
         assertEquals(listOf(eggs), timersB.timers())
     }
@@ -123,7 +123,7 @@ class FirestoreCloudTest {
         usageIs(bytes = 100, windowStart = Instant.now().minusSeconds(2 * 3600), writes = 120)
         val (timers, sync) = phone("a")
         timers.addTimer("Eggs", 420u, 1.0)
-        assertEquals(1u, sync.sync(FirestoreCloud(db, uid), mine()).pushed)
+        assertEquals(1u, sync.sync(FirestoreCloud(db, uid), mine(), 0.0).pushed)
         val usage = Tasks.await(db.collection("usage").document(uid).get())
         assertEquals(1L, usage.getLong("writes"))
     }
@@ -145,7 +145,7 @@ class FirestoreCloudTest {
         alicePhone.timers.addTimer("Private", 60u, 5.0)
         val aliceSpaces = listOf(Space.User(aliceAccount.first), Space.Household(household))
         alicePhone.sharing.viewAs(aliceAccount.first, listOf(household), 6.0)
-        alicePhone.syncer.sync(FirestoreCloud(db, aliceAccount.first), aliceSpaces)
+        alicePhone.syncer.sync(FirestoreCloud(db, aliceAccount.first), aliceSpaces, 0.0)
 
         // Bob joins and syncs.
         Tasks.await(auth.signInWithEmailAndPassword(bobAccount.second, "password"))
@@ -154,7 +154,7 @@ class FirestoreCloudTest {
         val bobPhone = newPhone("bob-phone")
         bobPhone.sharing.viewAs(bobAccount.first, listOf(household), 1.0)
         val bobSpaces = listOf(Space.User(bobAccount.first), Space.Household(household))
-        bobPhone.syncer.sync(FirestoreCloud(db, bobAccount.first), bobSpaces)
+        bobPhone.syncer.sync(FirestoreCloud(db, bobAccount.first), bobSpaces, 0.0)
         bobPhone.reload()
         bobPhone.sharing.viewAs(bobAccount.first, listOf(household), 2.0)
 

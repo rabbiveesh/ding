@@ -84,7 +84,13 @@ impl Syncer {
     /// Pulls what's new in each of `spaces` into this phone's storage, then pushes to each
     /// the saves it should hold and doesn't yet. Pulled saves are in storage when this
     /// returns; the books take them in on `reload`.
-    pub fn sync(&self, cloud: Arc<dyn Cloud>, spaces: Vec<Space>) -> Result<SyncReport, DingError> {
+    /// `now_ms` is the phone's clock, which paces looking again for audio not found yet.
+    pub fn sync(
+        &self,
+        cloud: Arc<dyn Cloud>,
+        spaces: Vec<Space>,
+        now_ms: f64,
+    ) -> Result<SyncReport, DingError> {
         let _one_at_a_time = self.running.lock().expect("sync lock");
         let mut state = State::read(self.store.as_ref(), &self.device)?;
         let mut report = SyncReport::default();
@@ -93,7 +99,8 @@ impl Syncer {
         }
         // Where things go follows from everything on the phone, pulled saves included.
         let routes = Routes::read(self.store.as_ref())?;
-        report.sounds_pulled = self.pull_audio(cloud.as_ref(), &spaces, &routes, &mut state)?;
+        report.sounds_pulled =
+            self.pull_audio(cloud.as_ref(), &spaces, &routes, &mut state, now_ms)?;
         for space in &spaces {
             report.pushed += self.push(cloud.as_ref(), space, &routes, &mut state)?;
             report.sounds_pushed += self.push_audio(cloud.as_ref(), space, &routes, &mut state)?;
@@ -112,6 +119,7 @@ impl Syncer {
         spaces: &[Space],
         routes: &Routes,
         state: &mut State,
+        now_ms: f64,
     ) -> Result<u32, DingError> {
         let mut pulled = 0;
         for hash in routes.sounds() {
@@ -119,6 +127,15 @@ impl Syncer {
             if self.store.get(key.clone())?.is_some() {
                 continue;
             }
+            // Not found last time: look again only after a while, longer each time.
+            if state
+                .looked_for
+                .get(hash)
+                .is_some_and(|look| now_ms < look.next_ms())
+            {
+                continue;
+            }
+            let found_before = pulled;
             for space in spaces {
                 let Some(pieces) = cloud.pieces(space.clone(), hash.clone())? else {
                     continue;
@@ -131,6 +148,18 @@ impl Syncer {
                     pulled += 1;
                     break;
                 }
+            }
+            if pulled == found_before {
+                let tries = state.looked_for.get(hash).map_or(0, |look| look.tries) + 1;
+                state.looked_for.insert(
+                    hash.clone(),
+                    Look {
+                        at_ms: now_ms,
+                        tries,
+                    },
+                );
+            } else {
+                state.looked_for.remove(hash);
             }
         }
         Ok(pulled)
@@ -297,6 +326,9 @@ const STATE: &str = "synced:state";
 struct State {
     format: u32,
     spaces: BTreeMap<String, SpaceState>,
+    /// Imported sounds whose audio was looked for in the cloud and not found (yet).
+    #[serde(default, rename = "lookedFor")]
+    looked_for: BTreeMap<String, Look>,
     /// This phone's id, whose saves are kept as a high-water mark.
     #[serde(skip)]
     device: String,
@@ -310,6 +342,23 @@ struct SpaceState {
     own_up_to: BTreeMap<String, f64>,
     /// Other keys the space holds.
     keys: BTreeSet<String>,
+}
+
+/// When audio not found in the cloud was last looked for, and how many times.
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Look {
+    at_ms: f64,
+    tries: u32,
+}
+
+impl Look {
+    /// When to look again: a minute after the first try, doubling each time, at most a day.
+    fn next_ms(&self) -> f64 {
+        const MINUTE: f64 = 60_000.0;
+        const DAY: f64 = 24.0 * 60.0 * MINUTE;
+        self.at_ms + (MINUTE * 2f64.powi(self.tries.saturating_sub(1).min(16) as i32)).min(DAY)
+    }
 }
 
 /// Sync's bookkeeping as the first version kept it: one note per change, never compacted.
@@ -465,6 +514,8 @@ pub mod fake {
     pub struct FakeCloud {
         pub spaces: Mutex<BTreeMap<Space, Vec<Vec<u8>>>>,
         pub pieces: Mutex<BTreeMap<(Space, String), Pieces>>,
+        /// How many times audio was asked for.
+        pub piece_reads: std::sync::atomic::AtomicU32,
         pub page_size: usize,
     }
 
@@ -509,6 +560,8 @@ pub mod fake {
         }
 
         fn pieces(&self, space: Space, hash: String) -> Result<Option<Vec<Vec<u8>>>, CloudError> {
+            self.piece_reads
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let all = self.pieces.lock().unwrap();
             let Some(pieces) = all.get(&(space, hash)) else {
                 return Ok(None);
@@ -620,8 +673,8 @@ mod tests {
         let cloud = FakeCloud::new();
         let (a, b) = (phone("a"), phone("b"));
         let eggs = a.timers.add_timer("Eggs".to_string(), 420, 1.0).unwrap();
-        a.syncer.sync(cloud.clone(), me()).unwrap();
-        let report = b.syncer.sync(cloud.clone(), me()).unwrap();
+        a.syncer.sync(cloud.clone(), me(), 0.0).unwrap();
+        let report = b.syncer.sync(cloud.clone(), me(), 0.0).unwrap();
         b.timers.reload().unwrap();
         assert_eq!(report.pulled, 1);
         assert_eq!(b.timers.timers(), vec![eggs]);
@@ -632,11 +685,11 @@ mod tests {
         let cloud = FakeCloud::new();
         let a = phone("a");
         a.timers.add_timer("Eggs".to_string(), 420, 1.0).unwrap();
-        assert_eq!(a.syncer.sync(cloud.clone(), me()).unwrap().pushed, 1);
-        assert_eq!(a.syncer.sync(cloud.clone(), me()).unwrap().pushed, 0);
+        assert_eq!(a.syncer.sync(cloud.clone(), me(), 0.0).unwrap().pushed, 1);
+        assert_eq!(a.syncer.sync(cloud.clone(), me(), 0.0).unwrap().pushed, 0);
         // Also after the app restarts: what was sent is remembered on the phone.
         let again = Syncer::new(a.store.clone(), "a".to_string());
-        assert_eq!(again.sync(cloud.clone(), me()).unwrap().pushed, 0);
+        assert_eq!(again.sync(cloud.clone(), me(), 0.0).unwrap().pushed, 0);
         assert_eq!(cloud.keys(&me()[0]).len(), 1);
     }
 
@@ -645,8 +698,8 @@ mod tests {
         let cloud = FakeCloud::new();
         let (a, b) = (phone("a"), phone("b"));
         a.timers.add_timer("Eggs".to_string(), 420, 1.0).unwrap();
-        a.syncer.sync(cloud.clone(), me()).unwrap();
-        assert_eq!(b.syncer.sync(cloud.clone(), me()).unwrap().pushed, 0);
+        a.syncer.sync(cloud.clone(), me(), 0.0).unwrap();
+        assert_eq!(b.syncer.sync(cloud.clone(), me(), 0.0).unwrap().pushed, 0);
     }
 
     #[test]
@@ -656,8 +709,8 @@ mod tests {
         a.timers.add_timer("Eggs".to_string(), 420, 1.0).unwrap();
         b.timers.add_timer("Tea".to_string(), 180, 2.0).unwrap();
         for _ in 0..2 {
-            a.syncer.sync(cloud.clone(), me()).unwrap();
-            b.syncer.sync(cloud.clone(), me()).unwrap();
+            a.syncer.sync(cloud.clone(), me(), 0.0).unwrap();
+            b.syncer.sync(cloud.clone(), me(), 0.0).unwrap();
         }
         a.timers.reload().unwrap();
         b.timers.reload().unwrap();
@@ -674,7 +727,7 @@ mod tests {
         alarms
             .add_alarm(Some("Up".to_string()), 7 * 60, vec![], None, None, 1.0)
             .unwrap();
-        a.syncer.sync(cloud.clone(), me()).unwrap();
+        a.syncer.sync(cloud.clone(), me(), 0.0).unwrap();
         let keys = cloud.keys(&me()[0]);
         assert!(keys.iter().any(|k| k.starts_with("alarms:")));
         assert!(!keys.iter().any(|k| k.starts_with("alarms-here:")));
@@ -691,7 +744,7 @@ mod tests {
             .add_bundle(me()[0].clone(), "b".to_string(), encode_bundle(&[sneaky]))
             .unwrap();
         let a = phone("a");
-        assert_eq!(a.syncer.sync(cloud, me()).unwrap().pulled, 0);
+        assert_eq!(a.syncer.sync(cloud, me(), 0.0).unwrap().pulled, 0);
         assert!(a.store.0.lock().unwrap().get("alarms-here:x").is_none());
     }
 
@@ -703,14 +756,14 @@ mod tests {
             a.timers
                 .add_timer(format!("T{n}"), 60, f64::from(n))
                 .unwrap();
-            a.syncer.sync(cloud.clone(), me()).unwrap();
+            a.syncer.sync(cloud.clone(), me(), 0.0).unwrap();
         }
-        assert_eq!(b.syncer.sync(cloud.clone(), me()).unwrap().pulled, 5);
+        assert_eq!(b.syncer.sync(cloud.clone(), me(), 0.0).unwrap().pulled, 5);
         a.timers.add_timer("Last".to_string(), 60, 9.0).unwrap();
-        a.syncer.sync(cloud.clone(), me()).unwrap();
+        a.syncer.sync(cloud.clone(), me(), 0.0).unwrap();
         let state = State::read(b.store.as_ref(), "b").unwrap();
         assert_eq!(state.cursor(&me()[0]), Some("5".to_string()));
-        assert_eq!(b.syncer.sync(cloud.clone(), me()).unwrap().pulled, 1);
+        assert_eq!(b.syncer.sync(cloud.clone(), me(), 0.0).unwrap().pulled, 1);
     }
 
     #[test]
@@ -718,15 +771,18 @@ mod tests {
         let cloud = FakeCloud::new();
         let a = phone("a");
         a.timers.add_timer("Eggs".to_string(), 420, 1.0).unwrap();
-        let error = a.syncer.sync(Arc::new(OfflineCloud), me()).unwrap_err();
+        let error = a
+            .syncer
+            .sync(Arc::new(OfflineCloud), me(), 0.0)
+            .unwrap_err();
         assert!(error.to_string().contains("safe on this phone"));
-        assert_eq!(a.syncer.sync(cloud, me()).unwrap().pushed, 1);
+        assert_eq!(a.syncer.sync(cloud, me(), 0.0).unwrap().pushed, 1);
     }
 
     fn both_sync(cloud: &Arc<FakeCloud>, phones: &[&Phone]) {
         for _ in 0..2 {
             for phone in phones {
-                phone.syncer.sync(cloud.clone(), me()).unwrap();
+                phone.syncer.sync(cloud.clone(), me(), 0.0).unwrap();
                 phone.timers.reload().unwrap();
             }
         }
@@ -843,7 +899,7 @@ mod tests {
         let cloud = FakeCloud::new();
         let a = phone("a");
         a.timers.add_timer("Eggs".to_string(), 420, 1.0).unwrap();
-        a.syncer.sync(cloud.clone(), me()).unwrap();
+        a.syncer.sync(cloud.clone(), me(), 0.0).unwrap();
         let mut newer = DeflateEncoder::new(Vec::new(), Compression::default());
         newer.write_all(br#"{"format":9}"#).unwrap();
         cloud
@@ -851,11 +907,11 @@ mod tests {
             .unwrap();
 
         let b = phone("b");
-        let report = b.syncer.sync(cloud.clone(), me()).unwrap();
+        let report = b.syncer.sync(cloud.clone(), me(), 0.0).unwrap();
         assert!(report.needs_update);
         assert_eq!(report.pulled, 1);
         // Still waiting the next time: it is never skipped.
-        assert!(b.syncer.sync(cloud, me()).unwrap().needs_update);
+        assert!(b.syncer.sync(cloud, me(), 0.0).unwrap().needs_update);
     }
 
     #[test]
@@ -866,7 +922,7 @@ mod tests {
             a.timers
                 .add_timer(format!("T{n}"), 60, f64::from(n))
                 .unwrap();
-            a.syncer.sync(cloud.clone(), me()).unwrap();
+            a.syncer.sync(cloud.clone(), me(), 0.0).unwrap();
         }
         let synced = a.store.keys_under(SYNCED.to_string()).unwrap();
         assert_eq!(synced, [STATE]);
@@ -875,7 +931,7 @@ mod tests {
         assert!(user.keys.is_empty());
         assert_eq!(user.own_up_to[crate::stored::TIMERS], 29.0);
         // And nothing is sent twice.
-        assert_eq!(a.syncer.sync(cloud.clone(), me()).unwrap().pushed, 0);
+        assert_eq!(a.syncer.sync(cloud.clone(), me(), 0.0).unwrap().pushed, 0);
         assert_eq!(cloud.keys(&me()[0]).len(), 30);
     }
 
@@ -895,8 +951,40 @@ mod tests {
         a.store
             .put("synced:old".to_string(), note.to_string().into_bytes())
             .unwrap();
-        a.syncer.sync(cloud.clone(), me()).unwrap();
+        a.syncer.sync(cloud.clone(), me(), 0.0).unwrap();
         assert!(cloud.keys(&me()[0]).is_empty());
         assert_eq!(a.store.keys_under(SYNCED.to_string()).unwrap(), [STATE]);
+    }
+
+    #[test]
+    fn audio_not_in_the_cloud_yet_is_looked_for_less_and_less_often() {
+        use crate::sound_book::SoundBook;
+        use std::sync::atomic::Ordering;
+        let cloud = FakeCloud::new();
+        let a = phone("a");
+        let sounds = SoundBook::open(a.store.clone(), "a".to_string()).unwrap();
+        sounds
+            .import(b"song".to_vec(), "Song".to_string(), 1000, 1.0)
+            .unwrap();
+        a.syncer.sync(cloud.clone(), me(), 0.0).unwrap();
+        let audio = std::mem::take(&mut *cloud.pieces.lock().unwrap());
+
+        let b = phone("b");
+        let reads = || cloud.piece_reads.load(Ordering::Relaxed);
+        let minute = 60_000.0;
+        b.syncer.sync(cloud.clone(), me(), 0.0).unwrap();
+        assert_eq!(reads(), 1);
+        b.syncer.sync(cloud.clone(), me(), 0.5 * minute).unwrap();
+        assert_eq!(reads(), 1, "not again within a minute");
+        b.syncer.sync(cloud.clone(), me(), 1.0 * minute).unwrap();
+        assert_eq!(reads(), 2);
+        b.syncer.sync(cloud.clone(), me(), 2.5 * minute).unwrap();
+        assert_eq!(reads(), 2, "then not within two minutes");
+
+        *cloud.pieces.lock().unwrap() = audio;
+        let report = b.syncer.sync(cloud.clone(), me(), 3.0 * minute).unwrap();
+        assert_eq!(report.sounds_pulled, 1);
+        b.syncer.sync(cloud.clone(), me(), 10.0 * minute).unwrap();
+        assert_eq!(reads(), 3, "and never once it is here");
     }
 }

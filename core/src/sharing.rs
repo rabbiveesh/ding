@@ -341,7 +341,7 @@ mod tests {
                     id: HOME.to_string(),
                 },
             ];
-            self.syncer.sync(cloud.clone(), spaces).unwrap();
+            self.syncer.sync(cloud.clone(), spaces, 0.0).unwrap();
             self.timers.reload().unwrap();
             self.sets.reload().unwrap();
             self.runs.reload().unwrap();
