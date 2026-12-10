@@ -19,6 +19,9 @@ pub const TIMERS: &str = "changes:";
 /// The key prefix of run history.
 pub const RUNS: &str = "runs:";
 
+/// The key prefix of answers to "Save this timer?".
+pub const RECENTS: &str = "recents:";
+
 /// The storage key of a save: its kind's prefix and its first change, which is unique.
 pub fn save_key<E>(prefix: &str, changes: &[Change<E>]) -> Option<String> {
     changes.first().map(|first| format!("{prefix}{}", first.id))

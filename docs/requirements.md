@@ -19,6 +19,7 @@ Android only. Timers and alarms. No stopwatch, no Wear OS.
 - After a one-off finishes, show a chip: "Save this timer?" (suggest, never auto-save).
 - Recents expire automatically after about 7 days.
 - If the same name + duration is run 3 or more times, the save suggestion becomes more prominent and the entry is exempt from expiry until the suggestion is answered.
+- A recent is one name + duration; tapping it runs it again. The chip shows only after a run that reached its end (not one stopped early). "Save" names it if it had no name, makes it a saved timer and takes it out of Recent; "Not now" hides the suggestion and lets the entry expire as usual. A one-off with the same name and duration as a saved timer is not listed as a recent.
 - Saved timers are never auto-pruned. Pinned timers show on the widget.
 
 ## 3. Ringing
