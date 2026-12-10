@@ -11,6 +11,15 @@ ktlint {
     filter { exclude { it.file.path.contains("/build/") } }
 }
 
+// Ding's own signing key, from the builder's ~/.gradle/gradle.properties (never in the
+// repository): ding.signing.storeFile, .storePassword, .keyAlias, .keyPassword. With it, every
+// build from a laptop has the same identity (which Google sign-in checks); without it (CI),
+// builds are signed with the default debug key. See docs/firebase-setup.md.
+val dingSigning = listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
+    .associateWith { providers.gradleProperty("ding.signing.$it").orNull }
+    .takeIf { properties -> properties.values.all { it != null } }
+    ?.mapValues { it.value!! }
+
 android {
     namespace = "app.ding"
     compileSdk {
@@ -27,9 +36,24 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        dingSigning?.let { key ->
+            create("ding") {
+                storeFile = file(key.getValue("storeFile"))
+                storePassword = key.getValue("storePassword")
+                keyAlias = key.getValue("keyAlias")
+                keyPassword = key.getValue("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfigs.findByName("ding")?.let { signingConfig = it }
+        }
         release {
             isMinifyEnabled = false
+            signingConfigs.findByName("ding")?.let { signingConfig = it }
         }
     }
 
