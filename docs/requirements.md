@@ -27,6 +27,9 @@ Android only. Timers and alarms. No stopwatch, no Wear OS.
 - Full-screen, loud, persistent until dismissed.
 - Vibration, with a per-set pattern or none.
 - Ringtones: device ringtones, bundled sounds, and imported sounds (§7).
+- A new set rings with the phone's alarm sound and the standard vibration until changed. Vibration patterns: standard, short pulses, long, heartbeat, none. A timer can pick its own sound; its vibration is always its set's. One-offs and timers in no set ring with the phone's alarm sound.
+- Bundled sounds (chime, bell, beeps) are generated from formulas by `android/sounds/make-sounds.sh`, so they carry no third-party rights.
+- Deleting a set keeps its timers, in no set.
 
 ## 4. Widget
 

@@ -6,6 +6,8 @@ import app.ding.core.DingException
 import app.ding.core.Recent
 import app.ding.core.RecentBook
 import app.ding.core.RunningTimer
+import app.ding.core.Set
+import app.ding.core.SetBook
 import app.ding.core.Timer
 import app.ding.core.TimerBook
 import app.ding.running.RunningTimers
@@ -19,11 +21,21 @@ import kotlinx.coroutines.flow.stateIn
 /** The main screen's state: what the core says, plus what to tell the user. */
 class TimersViewModel(
     private val book: TimerBook,
+    private val setBook: SetBook,
     private val runs: RunningTimers,
     private val recentBook: RecentBook
 ) : ViewModel() {
     private val _timers = MutableStateFlow(book.timers())
     val timers: StateFlow<List<Timer>> = _timers.asStateFlow()
+
+    private val _sets = MutableStateFlow(setBook.sets())
+
+    /** The sets, by name, for grouping and moving timers. They change on the sets screen. */
+    val sets: StateFlow<List<Set>> = _sets.asStateFlow()
+
+    fun refreshSets() {
+        _sets.value = setBook.sets()
+    }
 
     /** The timers going now, soonest to ring first. */
     val running: StateFlow<List<RunningTimer>> =
@@ -42,9 +54,12 @@ class TimersViewModel(
     val error: StateFlow<String?> = _error.asStateFlow()
 
     /** How many saved entries this version of the app couldn't read. */
-    val unreadableSaves: UInt = book.unreadableSaves() + runs.unreadableSaves + recentBook.unreadableSaves()
+    val unreadableSaves: UInt =
+        book.unreadableSaves() + setBook.unreadableSaves() + runs.unreadableSaves + recentBook.unreadableSaves()
 
     fun save(name: String, minutes: UInt) = edit { book.addTimer(name, minutes * 60u, now()) }
+
+    fun edit(timer: Timer) = edit { book.editTimer(timer, now()) }
 
     fun delete(timer: Timer) = edit { book.deleteTimer(timer.id, now()) }
 

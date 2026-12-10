@@ -5,6 +5,7 @@ import android.content.Context
 import app.ding.core.DingException
 import app.ding.core.RecentBook
 import app.ding.core.RunBook
+import app.ding.core.SetBook
 import app.ding.core.TimerBook
 import app.ding.data.FileChangeStore
 import app.ding.data.deviceId
@@ -14,7 +15,8 @@ import java.io.File
 
 /** This phone's saved timers and runs, opened from their change logs, or why they couldn't be. */
 sealed interface OpenedBooks {
-    data class Ready(val timers: TimerBook, val running: RunningTimers, val recents: RecentBook) : OpenedBooks
+    data class Ready(val timers: TimerBook, val sets: SetBook, val running: RunningTimers, val recents: RecentBook) :
+        OpenedBooks
 
     data class Failed(val error: DingException) : OpenedBooks
 }
@@ -27,7 +29,12 @@ class DingApp : Application() {
             val device = deviceId(this)
             val timers = TimerBook.open(store, device)
             val runs = RunBook.open(store, device)
-            OpenedBooks.Ready(timers, RunningTimers(this, runs), RecentBook.open(store, device, runs, timers))
+            OpenedBooks.Ready(
+                timers,
+                SetBook.open(store, device, timers),
+                RunningTimers(this, runs),
+                RecentBook.open(store, device, runs, timers)
+            )
         } catch (e: DingException) {
             OpenedBooks.Failed(e)
         }

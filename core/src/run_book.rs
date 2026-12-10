@@ -141,6 +141,8 @@ mod tests {
             id: "t1".to_string(),
             name: "Eggs".to_string(),
             duration_secs: 420,
+            set_id: None,
+            sound: None,
         }
     }
 

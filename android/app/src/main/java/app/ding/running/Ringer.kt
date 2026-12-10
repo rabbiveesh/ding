@@ -12,11 +12,15 @@ import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import app.ding.core.Ring
+import app.ding.core.vibrationPattern
+import app.ding.sounds.uri
 import java.io.IOException
 
 /**
- * Rings: the phone's alarm sound on a loop at alarm volume, and vibration, until stopped.
- * It never goes silent: if no sound on the phone will play, it falls back to a generated tone.
+ * Rings: a sound on a loop at alarm volume, and a vibration, until stopped. It never goes
+ * silent: if the sound won't play, it falls back to the phone's own sounds, then to a
+ * generated tone.
  */
 class Ringer(private val context: Context) {
     private var player: MediaPlayer? = null
@@ -29,16 +33,20 @@ class Ringer(private val context: Context) {
             context.getSystemService(Vibrator::class.java)
         }
 
-    val isRinging get() = player != null || tone != null
+    private var ringing: Ring? = null
 
-    fun start() {
-        if (isRinging) return
-        player = defaultSounds().firstNotNullOfOrNull(::play)
+    /** Rings with [ring]; already ringing with it, it carries on undisturbed. */
+    fun start(ring: Ring) {
+        if (ring == ringing) return
+        stop()
+        ringing = ring
+        player = (listOfNotNull(ring.sound.uri(context)) + defaultSounds()).firstNotNullOfOrNull(::play)
         if (player == null) playTone()
-        vibrate()
+        vibrate(vibrationPattern(ring.vibration))
     }
 
     fun stop() {
+        ringing = null
         player?.release()
         player = null
         tone?.release()
@@ -91,8 +99,9 @@ class Ringer(private val context: Context) {
         }
     }
 
-    private fun vibrate() {
-        val pattern = VibrationEffect.createWaveform(longArrayOf(0, 800, 600), 0)
+    private fun vibrate(timings: List<ULong>) {
+        if (timings.none { it > 0u }) return
+        val pattern = VibrationEffect.createWaveform(timings.map { it.toLong() }.toLongArray(), 0)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             vibrator.vibrate(pattern, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_ALARM))
         } else {

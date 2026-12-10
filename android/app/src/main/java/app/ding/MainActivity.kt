@@ -5,8 +5,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
 import app.ding.ui.CantOpenScreen
 import app.ding.ui.DingTheme
+import app.ding.ui.SetsScreen
+import app.ding.ui.SetsViewModel
 import app.ding.ui.TimersScreen
 import app.ding.ui.TimersViewModel
 import app.ding.ui.userMessage
@@ -21,14 +26,30 @@ class MainActivity : ComponentActivity() {
         setContent {
             DingTheme {
                 when (books) {
-                    is OpenedBooks.Ready -> TimersScreen(
-                        viewModel {
-                            TimersViewModel(books.timers, books.running, books.recents)
+                    is OpenedBooks.Ready -> {
+                        val nav = rememberNavController()
+                        NavHost(nav, startDestination = TIMERS) {
+                            composable(TIMERS) {
+                                TimersScreen(
+                                    viewModel {
+                                        TimersViewModel(books.timers, books.sets, books.running, books.recents)
+                                    },
+                                    onOpenSets = { nav.navigate(SETS) }
+                                )
+                            }
+                            composable(SETS) {
+                                SetsScreen(viewModel { SetsViewModel(books.sets) }, onBack = { nav.popBackStack() })
+                            }
                         }
-                    )
+                    }
                     is OpenedBooks.Failed -> CantOpenScreen(books.error.userMessage)
                 }
             }
         }
+    }
+
+    private companion object {
+        const val TIMERS = "timers"
+        const val SETS = "sets"
     }
 }
