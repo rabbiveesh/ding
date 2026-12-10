@@ -11,14 +11,14 @@ use crate::timers::{new_timer_edits, timers, Timer, TimerChange};
 /// Storage failed in the app.
 #[derive(Debug, thiserror::Error, uniffi::Error)]
 pub enum StoreError {
-    #[error("storage failed: {message}")]
-    Failed { message: String },
+    #[error("storage failed: {reason}")]
+    Failed { reason: String },
 }
 
 impl From<uniffi::UnexpectedUniFFICallbackError> for StoreError {
     fn from(error: uniffi::UnexpectedUniFFICallbackError) -> Self {
         StoreError::Failed {
-            message: error.reason,
+            reason: error.reason,
         }
     }
 }
@@ -35,16 +35,16 @@ pub trait ChangeStore: Send + Sync {
 
 #[derive(Debug, thiserror::Error, uniffi::Error)]
 pub enum TimerBookError {
-    #[error("storage failed: {message}")]
-    Store { message: String },
-    #[error("a stored change can't be read: {message}")]
-    Unreadable { message: String },
+    #[error("storage failed: {reason}")]
+    Store { reason: String },
+    #[error("a stored change can't be read: {reason}")]
+    Unreadable { reason: String },
 }
 
 impl From<StoreError> for TimerBookError {
     fn from(error: StoreError) -> Self {
         match error {
-            StoreError::Failed { message } => TimerBookError::Store { message },
+            StoreError::Failed { reason } => TimerBookError::Store { reason },
         }
     }
 }
@@ -68,7 +68,7 @@ impl TimerBook {
             .map(|bytes| decode(bytes))
             .collect::<Result<Vec<_>, _>>()
             .map_err(|error| TimerBookError::Unreadable {
-                message: error.to_string(),
+                reason: error.to_string(),
             })?;
         Ok(Arc::new(TimerBook {
             store,
@@ -177,7 +177,7 @@ mod tests {
         impl ChangeStore for BrokenStore {
             fn put(&self, _: String, _: Vec<u8>) -> Result<(), StoreError> {
                 Err(StoreError::Failed {
-                    message: "disk full".to_string(),
+                    reason: "disk full".to_string(),
                 })
             }
             fn values_under(&self, _: String) -> Result<Vec<Vec<u8>>, StoreError> {

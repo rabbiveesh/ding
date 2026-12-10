@@ -25,47 +25,65 @@ android {
     buildFeatures {
         compose = true
     }
-
-    sourceSets["main"].jniLibs.srcDir(layout.buildDirectory.dir("rust/jniLibs"))
-    sourceSets["main"].java.srcDir(layout.buildDirectory.dir("generated/uniffi"))
 }
 
 // The Rust core (../../core): cargo-ndk builds it for the phone, then UniFFI generates the
 // Kotlin bindings from that same library, so the Kotlin types always match the Rust ones.
+// Both tasks feed the variant's sources through the Variant API, so Gradle wires the
+// task dependencies itself.
 val coreDir = rootProject.layout.projectDirectory.dir("../core")
 val rustAbis = mapOf("arm64-v8a" to "aarch64-linux-android")
+val coreLibrary = coreDir.file("target/${rustAbis.values.first()}/release/libding_core.so")
 
-val buildRustCore by tasks.registering(Exec::class) {
+/** Builds the Rust core for Android with cargo-ndk into [outputDir] (one folder per ABI). */
+abstract class BuildRustCore : Exec() {
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+    @get:Internal abstract val ndkDirectory: DirectoryProperty
+}
+
+/** Generates the Kotlin bindings for the Rust core into [outputDir] with UniFFI. */
+abstract class GenerateCoreBindings : Exec() {
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+}
+
+val buildRustCore = tasks.register<BuildRustCore>("buildRustCore") {
     description = "Builds the Rust core for Android with cargo-ndk."
     workingDir = coreDir.asFile
-    environment("ANDROID_NDK_HOME", android.ndkDirectory.absolutePath)
-    commandLine(
-        listOf("cargo", "ndk", "--platform", "29") +
+    ndkDirectory.set(androidComponents.sdkComponents.ndkDirectory)
+    executable = "cargo"
+    argumentProviders.add {
+        listOf("ndk", "--platform", "29") +
             rustAbis.keys.flatMap { listOf("-t", it) } +
-            listOf("-o", layout.buildDirectory.dir("rust/jniLibs").get().asFile.absolutePath, "build", "--release"),
-    )
+            listOf("-o", outputDir.get().asFile.absolutePath, "build", "--release")
+    }
+    doFirst { environment("ANDROID_NDK_HOME", ndkDirectory.get().asFile.absolutePath) }
     inputs.dir(coreDir.dir("src"))
     inputs.file(coreDir.file("Cargo.toml"))
     inputs.file(coreDir.file("Cargo.lock"))
-    outputs.dir(layout.buildDirectory.dir("rust/jniLibs"))
 }
 
-val generateCoreBindings by tasks.registering(Exec::class) {
+val generateCoreBindings = tasks.register<GenerateCoreBindings>("generateCoreBindings") {
     description = "Generates the Kotlin bindings for the Rust core with UniFFI."
     dependsOn(buildRustCore)
     workingDir = coreDir.asFile
-    val library = coreDir.file("target/${rustAbis.values.first()}/release/libding_core.so").asFile
-    commandLine(
-        "cargo", "run", "--quiet", "--features", "bindgen", "--bin", "uniffi-bindgen", "--",
-        "generate", "--library", library.absolutePath, "--language", "kotlin", "--no-format",
-        "--out-dir", layout.buildDirectory.dir("generated/uniffi").get().asFile.absolutePath,
-    )
-    inputs.file(library)
+    executable = "cargo"
+    argumentProviders.add {
+        listOf(
+            "run", "--quiet", "--features", "bindgen", "--bin", "uniffi-bindgen", "--",
+            "generate", "--library", coreLibrary.asFile.absolutePath, "--language", "kotlin", "--no-format",
+            "--out-dir", outputDir.get().asFile.absolutePath,
+        )
+    }
+    inputs.file(coreLibrary)
     inputs.file(coreDir.file("uniffi.toml"))
-    outputs.dir(layout.buildDirectory.dir("generated/uniffi"))
 }
 
-tasks.named("preBuild") { dependsOn(generateCoreBindings) }
+androidComponents {
+    onVariants { variant ->
+        variant.sources.jniLibs?.addGeneratedSourceDirectory(buildRustCore, BuildRustCore::outputDir)
+        variant.sources.java?.addGeneratedSourceDirectory(generateCoreBindings, GenerateCoreBindings::outputDir)
+    }
+}
 
 dependencies {
     implementation(libs.androidx.core.ktx)
