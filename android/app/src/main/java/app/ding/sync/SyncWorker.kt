@@ -34,7 +34,11 @@ class SyncWorker(context: Context, params: WorkerParameters) : Worker(context, p
                 lastKnownHouseholds(app, user.uid)
             }
             val spaces = listOf(Space.User(user.uid)) + households.map { Space.Household(it) }
-            val report = books.syncer.sync(FirestoreCloud(Firebase.firestore, user.uid), spaces)
+            val report = books.syncer.sync(
+                FirestoreCloud(Firebase.firestore, user.uid),
+                spaces,
+                System.currentTimeMillis().toDouble()
+            )
             // Who the other devices belong to may have arrived with the pull.
             app.viewAs(user.uid, households)
             app.tookIn()

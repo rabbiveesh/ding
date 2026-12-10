@@ -152,6 +152,10 @@ dependencies {
     implementation(libs.googleid)
     implementation(libs.androidx.work.runtime)
     implementation(libs.kotlinx.coroutines.play.services)
+    // Ringing (clips of imported sounds, on a loop) and importing (compressing to Opus).
+    implementation(libs.media3.exoplayer)
+    implementation(libs.media3.transformer)
+    implementation(libs.media3.common)
 
     testImplementation(libs.junit)
     androidTestImplementation(libs.junit)

@@ -17,7 +17,8 @@ fun leaveHousehold(app: DingApp, user: FirebaseUser, households: Households, hou
         books.sets.takeBackOwn(household.id, System.currentTimeMillis().toDouble())
         books.syncer.sync(
             FirestoreCloud(Firebase.firestore, user.uid),
-            listOf(Space.User(user.uid), Space.Household(household.id))
+            listOf(Space.User(user.uid), Space.Household(household.id)),
+            System.currentTimeMillis().toDouble()
         )
     }
     households.leave(household)

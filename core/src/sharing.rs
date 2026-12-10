@@ -287,6 +287,7 @@ mod tests {
     use crate::ring::{Sound, Vibration};
     use crate::run_book::RunBook;
     use crate::set_book::SetBook;
+    use crate::sound_book::SoundBook;
     use crate::store::memory::MemoryStore;
     use crate::sync::fake::FakeCloud;
     use crate::sync::Syncer;
@@ -302,6 +303,7 @@ mod tests {
         timers: Arc<TimerBook>,
         sets: Arc<SetBook>,
         runs: Arc<RunBook>,
+        sounds: Arc<SoundBook>,
         syncer: Arc<Syncer>,
     }
 
@@ -315,6 +317,7 @@ mod tests {
                 uid: uid.to_string(),
                 sets: SetBook::open(sharing.clone(), timers.clone()).unwrap(),
                 runs: RunBook::open(store.clone(), device.to_string()).unwrap(),
+                sounds: SoundBook::open(store.clone(), device.to_string()).unwrap(),
                 syncer: Syncer::new(store, device.to_string()),
                 sharing,
                 timers,
@@ -338,10 +341,11 @@ mod tests {
                     id: HOME.to_string(),
                 },
             ];
-            self.syncer.sync(cloud.clone(), spaces).unwrap();
+            self.syncer.sync(cloud.clone(), spaces, 0.0).unwrap();
             self.timers.reload().unwrap();
             self.sets.reload().unwrap();
             self.runs.reload().unwrap();
+            self.sounds.reload().unwrap();
             self.view();
         }
 
@@ -544,5 +548,92 @@ mod tests {
         assert!(them.timer_names().is_empty());
         them.sharing.view_as_anyone();
         assert_eq!(them.timer_names(), ["Bread"]);
+    }
+
+    fn clip(hash: &str, start_ms: u32, end_ms: u32) -> Sound {
+        Sound::Imported {
+            hash: hash.to_string(),
+            start_ms,
+            end_ms,
+        }
+    }
+
+    #[test]
+    fn a_sound_ringing_in_a_shared_set_reaches_the_other_persons_phone_once() {
+        let cloud = FakeCloud::new();
+        let (me, them) = (Phone::new("me", "a"), Phone::new("them", "b"));
+        let song = me
+            .sounds
+            .import(b"song audio".to_vec(), "Song".to_string(), 180_000, 1.0)
+            .unwrap();
+        let secret = me
+            .sounds
+            .import(b"private audio".to_vec(), "Secret".to_string(), 1000, 1.5)
+            .unwrap();
+        let baking = me.set("Baking");
+        me.sets
+            .share(baking.id.clone(), Some(HOME.to_string()), 2.0)
+            .unwrap();
+        let bread = me.timer_in("Bread", Some(baking.id.clone()), 3.0);
+        me.timers
+            .edit_timer(
+                Timer {
+                    sound: Some(clip(&song.hash, 0, 30_000)),
+                    ..bread
+                },
+                5.0,
+            )
+            .unwrap();
+        let tea = me.timer_in("Tea", Some(baking.id), 6.0);
+        // A second clip of the same song: its audio is still sent once.
+        me.timers
+            .edit_timer(
+                Timer {
+                    sound: Some(clip(&song.hash, 60_000, 90_000)),
+                    ..tea
+                },
+                8.0,
+            )
+            .unwrap();
+        all_sync(&cloud, &[&me, &them]);
+
+        let theirs = them.sounds.sounds().unwrap();
+        assert_eq!(theirs.len(), 1);
+        assert_eq!((theirs[0].name.as_str(), theirs[0].here), ("Song", true));
+        let household = Space::Household {
+            id: HOME.to_string(),
+        };
+        let pieces = cloud.pieces.lock().unwrap();
+        assert!(pieces.contains_key(&(household.clone(), song.hash.clone())));
+        assert!(!pieces.contains_key(&(household, secret.hash.clone())));
+        // Stored once: the shared song in the household, the secret in the user's own space.
+        assert_eq!(pieces.len(), 2);
+    }
+
+    #[test]
+    fn a_sound_whose_audio_hasnt_arrived_is_known_but_not_here() {
+        let cloud = FakeCloud::new();
+        let (me, other_phone) = (Phone::new("me", "a"), Phone::new("me", "c"));
+        let song = me
+            .sounds
+            .import(b"song audio".to_vec(), "Song".to_string(), 1000, 1.0)
+            .unwrap();
+        all_sync(&cloud, &[&me]);
+        // The audio is damaged in the cloud: it is never kept.
+        for (_, piece) in cloud
+            .pieces
+            .lock()
+            .unwrap()
+            .values_mut()
+            .flat_map(|p| p.values_mut())
+        {
+            piece[0] ^= 1;
+        }
+        other_phone.sync(&cloud);
+        let sounds = other_phone.sounds.sounds().unwrap();
+        assert_eq!(
+            (sounds[0].hash.as_str(), sounds[0].here),
+            (song.hash.as_str(), false)
+        );
     }
 }

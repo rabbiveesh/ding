@@ -3,28 +3,32 @@ package app.ding.running
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioManager
-import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.media.ToneGenerator
 import android.os.Build
-import android.os.PowerManager
 import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
 import app.ding.core.Ring
 import app.ding.core.vibrationPattern
 import app.ding.sounds.BundledSound
+import app.ding.sounds.playable
 import app.ding.sounds.uri
-import java.io.IOException
 
 /**
- * Rings: a sound on a loop at alarm volume, and a vibration, until stopped. It never goes
- * silent: if the sound won't play, it falls back to the phone's own sounds, then to a
- * generated tone.
+ * Rings: a sound (or a clip of one) on a loop at alarm volume, and a vibration, until
+ * stopped. It never goes silent: if the sound isn't on this phone or won't play, it falls
+ * back to the phone's own sounds, then to one that comes with the app, then to a generated
+ * tone. Used from the main thread.
  */
 class Ringer(private val context: Context) {
-    private var player: MediaPlayer? = null
+    private var player: ExoPlayer? = null
     private var tone: ToneGenerator? = null
     private val vibrator: Vibrator =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -41,18 +45,37 @@ class Ringer(private val context: Context) {
         if (ring == ringing) return
         stop()
         ringing = ring
-        player = (listOfNotNull(ring.sound.uri(context)) + defaultSounds()).firstNotNullOfOrNull(::play)
-        if (player == null) playTone()
+        playFirst(listOfNotNull(ring.sound.playable(context)) + defaultSounds().map { playable(it, null) })
         vibrate(vibrationPattern(ring.vibration))
     }
 
     fun stop() {
         ringing = null
-        player?.release()
-        player = null
+        stopSound()
         tone?.release()
         tone = null
         vibrator.cancel()
+    }
+
+    /** Plays the first of [sounds] that will play, on a loop; the tone if none will. */
+    private fun playFirst(sounds: List<MediaItem>) {
+        val sound = sounds.firstOrNull() ?: return playTone()
+        val player = ExoPlayer.Builder(context)
+            .setAudioAttributes(ALARM_PLAYBACK, false)
+            .setWakeMode(C.WAKE_MODE_LOCAL)
+            .build()
+        player.addListener(object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) {
+                if (this@Ringer.player !== player) return
+                stopSound()
+                playFirst(sounds.drop(1))
+            }
+        })
+        player.setMediaItem(sound)
+        player.repeatMode = Player.REPEAT_MODE_ONE
+        player.prepare()
+        player.play()
+        this.player = player
     }
 
     /**
@@ -66,33 +89,6 @@ class Ringer(private val context: Context) {
         RingtoneManager.TYPE_NOTIFICATION
     ).mapNotNull { RingtoneManager.getActualDefaultRingtoneUri(context, it) } +
         BundledSound.BELL.uri(context)
-
-    private fun play(sound: android.net.Uri): MediaPlayer? {
-        val player = MediaPlayer()
-        return try {
-            player.setAudioAttributes(ALARM_AUDIO)
-            player.setDataSource(context, sound)
-            player.isLooping = true
-            player.setWakeMode(context, PowerManager.PARTIAL_WAKE_LOCK)
-            player.setOnErrorListener { _, _, _ ->
-                stopSound()
-                playTone()
-                true
-            }
-            player.prepare()
-            player.start()
-            player
-        } catch (e: IOException) {
-            player.release()
-            null
-        } catch (e: IllegalStateException) {
-            player.release()
-            null
-        } catch (e: SecurityException) {
-            player.release()
-            null
-        }
-    }
 
     private fun stopSound() {
         player?.release()
@@ -117,6 +113,11 @@ class Ringer(private val context: Context) {
     }
 
     private companion object {
+        val ALARM_PLAYBACK: androidx.media3.common.AudioAttributes = androidx.media3.common.AudioAttributes.Builder()
+            .setUsage(C.USAGE_ALARM)
+            .setContentType(C.AUDIO_CONTENT_TYPE_SONIFICATION)
+            .build()
+
         val ALARM_AUDIO: AudioAttributes = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_ALARM)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)

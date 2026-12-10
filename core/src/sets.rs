@@ -72,6 +72,11 @@ impl Record for SetDraft {
 }
 
 impl SetDraft {
+    /// Its sound, if set.
+    pub fn sound(&self) -> Option<&Sound> {
+        self.sound.as_ref()
+    }
+
     /// The household it is shared with, if any.
     pub fn household(&self) -> Option<&String> {
         self.household.as_ref()

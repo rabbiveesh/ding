@@ -11,11 +11,13 @@ use serde::de::DeserializeOwned;
 
 use crate::alarms::{AlarmDraft, AlarmEdit};
 use crate::error::DingError;
+use crate::ring::Sound;
 use crate::runs::{RunDraft, RunEdit};
-use crate::sets::SetEdit;
+use crate::sets::{SetDraft, SetEdit};
 use crate::sharing::set_places;
+use crate::sounds::{sounds, SoundEdit};
 use crate::store::ChangeStore;
-use crate::stored::{decode, ALARMS, RUNS, SETS, TIMERS};
+use crate::stored::{decode, ALARMS, RUNS, SETS, SOUNDS, TIMERS};
 use crate::timers::{TimerDraft, TimerEdit};
 
 /// Where shared things are, by record id.
@@ -25,6 +27,17 @@ pub struct Routes {
     now: BTreeMap<String, String>,
     /// Every household each set, timer and alarm has been in.
     ever: BTreeMap<String, BTreeSet<String>>,
+    /// The imported sounds (by hash) in use or in the user's sounds, and the households
+    /// where something now rings with each.
+    sounds: BTreeMap<String, BTreeSet<String>>,
+}
+
+/// The imported sound `sound` is a clip of, if it is one.
+fn imported(sound: Option<&Sound>) -> Option<&String> {
+    match sound {
+        Some(Sound::Imported { hash, .. }) => Some(hash),
+        _ => None,
+    }
 }
 
 fn read<E: DeserializeOwned>(
@@ -54,12 +67,21 @@ impl Routes {
                 routes.ever_in(&change.record_id, h.clone());
             }
         }
+        let set_sounds: Vec<(String, Option<String>)> = merge::<SetDraft>(&sets)
+            .into_iter()
+            .map(|m| (m.id, imported(m.record.sound()).cloned()))
+            .collect();
         let timers: Vec<Change<TimerEdit>> = read(store, TIMERS)?;
         routes.place(&timers, |e| match e {
             TimerEdit::SetId(set) => Some(set.as_ref()),
             _ => None,
         });
-        let now: Vec<(String, Option<String>)> = merge::<TimerDraft>(&timers)
+        let merged = merge::<TimerDraft>(&timers);
+        let timer_sounds: Vec<(String, Option<String>)> = merged
+            .iter()
+            .map(|m| (m.id.clone(), imported(m.record.sound()).cloned()))
+            .collect();
+        let now: Vec<(String, Option<String>)> = merged
             .into_iter()
             .map(|m| (m.id, m.record.set_id().cloned()))
             .collect();
@@ -69,7 +91,12 @@ impl Routes {
             AlarmEdit::SetId(set) => Some(set.as_ref()),
             _ => None,
         });
-        let now: Vec<(String, Option<String>)> = merge::<AlarmDraft>(&alarms)
+        let merged = merge::<AlarmDraft>(&alarms);
+        let alarm_sounds: Vec<(String, Option<String>)> = merged
+            .iter()
+            .map(|m| (m.id.clone(), imported(m.record.sound()).cloned()))
+            .collect();
+        let now: Vec<(String, Option<String>)> = merged
             .into_iter()
             .map(|m| (m.id, m.record.set_id().cloned()))
             .collect();
@@ -80,6 +107,20 @@ impl Routes {
             .map(|m| (m.id, m.record.timer_id().cloned()))
             .collect();
         routes.follow(now);
+        for (record, hash) in set_sounds
+            .into_iter()
+            .chain(timer_sounds)
+            .chain(alarm_sounds)
+        {
+            if let Some(hash) = hash {
+                let households = routes.sounds.entry(hash).or_default();
+                households.extend(routes.now.get(&record).cloned());
+            }
+        }
+        let library: Vec<Change<SoundEdit>> = read(store, SOUNDS)?;
+        for hash in sounds(&library).into_keys() {
+            routes.sounds.entry(hash).or_default();
+        }
         Ok(routes)
     }
 
@@ -130,9 +171,39 @@ impl Routes {
             self.of::<AlarmEdit>(value, |e| matches!(e, AlarmEdit::SetId(_)))
         } else if key.starts_with(RUNS) {
             self.of::<RunEdit>(value, |_| false)
+        } else if key.starts_with(SOUNDS) {
+            // A sound's name and length go wherever something rings with it.
+            decode::<SoundEdit>(value)
+                .into_iter()
+                .flatten()
+                .flat_map(|c| self.sounds.get(&c.record_id).cloned().unwrap_or_default())
+                .collect()
         } else {
             BTreeSet::new()
         }
+    }
+
+    /// Every imported sound (by hash) in use or in the user's sounds.
+    pub fn sounds(&self) -> impl Iterator<Item = &String> {
+        self.sounds.keys()
+    }
+
+    /// The imported sounds whose audio belongs in the user's own space: those nothing
+    /// shared rings with (those go to their household, and are stored once, there).
+    pub fn private_sounds(&self) -> impl Iterator<Item = &String> {
+        self.sounds
+            .iter()
+            .filter(|(_, households)| households.is_empty())
+            .map(|(hash, _)| hash)
+    }
+
+    /// The imported sounds whose audio belongs in `household`'s space: those something
+    /// shared there rings with.
+    pub fn sounds_in<'a>(&'a self, household: &'a str) -> impl Iterator<Item = &'a String> {
+        self.sounds
+            .iter()
+            .filter(move |(_, households)| households.contains(household))
+            .map(|(hash, _)| hash)
     }
 
     fn of<E: DeserializeOwned>(

@@ -92,6 +92,11 @@ impl Record for AlarmDraft {
 }
 
 impl AlarmDraft {
+    /// Its own sound, if any.
+    pub fn sound(&self) -> Option<&Sound> {
+        self.sound.as_ref()
+    }
+
     /// The set it is in, if any.
     pub fn set_id(&self) -> Option<&String> {
         self.set_id.as_ref()

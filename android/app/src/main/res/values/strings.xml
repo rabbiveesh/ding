@@ -78,6 +78,17 @@
         <item quantity="one">One saved item couldn\'t be read. Updating the app may fix this.</item>
         <item quantity="other">%d saved items couldn\'t be read. Updating the app may fix this.</item>
     </plurals>
+    <!-- Imported sounds -->
+    <string name="sound_clip">%1$s, %2$s–%3$s</string>
+    <string name="import_sound">Import a sound…</string>
+    <string name="importing_sound">Compressing the sound…</string>
+    <string name="import_failed">Couldn\'t read that file as a sound.</string>
+    <string name="sound_not_here">%1$s (not on this phone yet: rings with the default until it arrives)</string>
+    <string name="your_sounds">Your sounds</string>
+    <string name="choose_clip">Which part should ring?</string>
+    <string name="clip_range">From %1$s to %2$s</string>
+    <string name="play_clip">Play</string>
+
     <!-- Sync -->
     <string name="sync">Sync</string>
     <string name="sync_why">Sign in with Google to keep your timers, sets, alarms and history on all your phones. Everything keeps working without it.</string>
