@@ -18,6 +18,7 @@ mod store;
 mod stored;
 mod timer_book;
 mod timers;
+mod widget;
 
 pub use alarm_book::{AlarmBook, AlarmOnPhone, RingingAlarm};
 pub use alarms::Alarm;
@@ -32,6 +33,7 @@ pub use sets::Set;
 pub use store::{ChangeStore, StoreError};
 pub use timer_book::TimerBook;
 pub use timers::{Timer, TimerChange};
+pub use widget::Widget;
 
 uniffi::setup_scaffolding!();
 

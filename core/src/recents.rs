@@ -295,6 +295,7 @@ mod tests {
             duration_secs: 180,
             set_id: None,
             sound: None,
+            pinned: false,
         };
         let list = recents(
             &history,

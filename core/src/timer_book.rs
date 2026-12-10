@@ -52,6 +52,7 @@ impl TimerBook {
             duration_secs,
             set_id: None,
             sound: None,
+            pinned: false,
         })?;
         self.log.save(at_ms, |_| {
             Ok((edits_of(&timer.id, timer_edits(None, &timer)), ()))

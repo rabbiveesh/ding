@@ -25,7 +25,7 @@ class TimersViewModel(
     private val book: TimerBook,
     private val setBook: SetBook,
     private val runs: RunningTimers,
-    rings: Rings,
+    private val rings: Rings,
     private val recentBook: RecentBook
 ) : ViewModel() {
     private val _timers = MutableStateFlow(book.timers())
@@ -99,6 +99,8 @@ class TimersViewModel(
             _error.value = e.userMessage
         }
         _timers.value = book.timers()
+        // Saved timers changed (or a run did): the widget shows both.
+        rings.refresh()
     }
 
     private fun now() = System.currentTimeMillis().toDouble()

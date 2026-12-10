@@ -56,6 +56,9 @@ class DingApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // JNA (under the UniFFI bindings) wants a temporary folder; the default one is in
+        // credential-protected storage, which isn't there before the first unlock.
+        System.setProperty("jna.tmpdir", PhoneStorage.of(this).cacheDir.path)
         PhoneStorage.moveOldData(this)
         RingNotifications.createChannels(this)
     }

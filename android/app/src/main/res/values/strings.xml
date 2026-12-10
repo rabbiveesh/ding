@@ -59,6 +59,9 @@
     <string name="every_day">Every day</string>
     <string name="list_separator">", "</string>
     <string name="next_ring">Rings %1$s</string>
+    <string name="pin_to_widget">Show on the home screen widget</string>
+    <string name="widget_description">Start timers with one tap, and see the ones running.</string>
+    <string name="widget_cant_open">Open Ding to see what went wrong.</string>
     <string name="sound_and_vibration">%1$s · %2$s</string>
     <string name="length_and_times_run">%1$s · %2$s</string>
     <string name="allow_notifications_why">Allow notifications so you can see running timers and hear them ring.</string>
