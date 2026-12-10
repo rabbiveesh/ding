@@ -107,7 +107,9 @@
     <!-- Households: sharing sets with a second person -->
     <string name="household">Sharing</string>
     <string name="household_loading">Looking up who you share with…</string>
-    <string name="household_failed">Couldn\'t reach the cloud to check sharing. Try again when you\'re online.</string>
+    <string name="household_offline">Couldn\'t reach the cloud. Try again when you\'re online.</string>
+    <string name="household_refused">The cloud refused that. If that person already has an invite from someone else, they need to decline it first.</string>
+    <string name="household_failed">Something went wrong with sharing. Please try again.</string>
     <string name="household_why">Share sets with one other person: invite them by the email of their Google account.</string>
     <string name="household_email">Their email</string>
     <string name="household_invite">Invite</string>

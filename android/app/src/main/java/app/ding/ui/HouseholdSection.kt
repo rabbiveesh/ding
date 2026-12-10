@@ -1,5 +1,7 @@
 package app.ding.ui
 
+import android.content.Context
+import android.util.Log
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -33,6 +35,7 @@ import app.ding.sync.SyncSchedule
 import app.ding.sync.leaveHousehold
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.firestore
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeoutException
@@ -51,31 +54,27 @@ fun HouseholdSection(user: FirebaseUser) {
     val scope = rememberCoroutineScope()
     val households = remember(user.uid) { Households(Firebase.firestore, user.uid, user.email.orEmpty()) }
     var sharing by remember { mutableStateOf<Sharing?>(null) }
-    var problem by remember { mutableStateOf<Int?>(null) }
+    var problem by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
 
     // Does [action] off the main thread, then reads where things stand again.
     fun act(action: () -> Unit) {
         scope.launch {
             busy = true
-            val result = withContext(Dispatchers.IO) {
-                try {
-                    action()
+            // The action, then where things stand (read again even if the action failed).
+            val (failed, result) = withContext(Dispatchers.IO) {
+                val failed = attempt(context, action).exceptionOrNull()
+                val read = attempt(context) {
                     val household = households.mine().firstOrNull()
                     Sharing(household, households.sent(), households.invited())
-                } catch (_: ExecutionException) {
-                    null
-                } catch (_: TimeoutException) {
-                    null
-                } catch (_: DingException) {
-                    null
                 }
+                failed to read
             }
-            if (result != null) {
-                sharing = result
-                app.viewAs(user.uid, listOfNotNull(result.household?.id))
+            result.getOrNull()?.let {
+                sharing = it
+                app.viewAs(user.uid, listOfNotNull(it.household?.id))
             }
-            problem = if (result == null) R.string.household_failed else null
+            problem = (failed ?: result.exceptionOrNull())?.message
             busy = false
             SyncSchedule.now(context)
         }
@@ -85,7 +84,7 @@ fun HouseholdSection(user: FirebaseUser) {
     Text(stringResource(R.string.household), style = MaterialTheme.typography.titleMedium)
     val now = sharing
     when {
-        now == null -> Text(stringResource(if (busy) R.string.household_loading else R.string.household_failed))
+        now == null -> if (busy) Text(stringResource(R.string.household_loading))
         now.invited != null && now.household == null -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.household_invited, now.invited.fromEmail))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -124,7 +123,7 @@ fun HouseholdSection(user: FirebaseUser) {
                         act { households.invite(email) }
                         email = ""
                     },
-                    enabled = !busy && email.contains('@')
+                    enabled = !busy && email.contains('@') && !email.trim().equals(user.email, ignoreCase = true)
                 ) { Text(stringResource(R.string.household_invite)) }
             }
             now.household?.takeIf { others.isNotEmpty() }?.let { household ->
@@ -137,5 +136,35 @@ fun HouseholdSection(user: FirebaseUser) {
             }
         }
     }
-    problem?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
+    problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+}
+
+/** A failure talking to the cloud about sharing, with what to tell the user as its message. */
+private class SharingProblem(message: String, cause: Throwable) : Exception(message, cause)
+
+/**
+ * Runs [block], turning what can go wrong talking to the cloud into a [SharingProblem] that
+ * says what happened: no connection, refused, or something else. Logged for diagnosis.
+ */
+private fun <T> attempt(context: Context, block: () -> T): Result<T> = try {
+    Result.success(block())
+} catch (e: ExecutionException) {
+    Result.failure(problem(context, e.cause ?: e))
+} catch (e: TimeoutException) {
+    Result.failure(problem(context, e))
+} catch (e: DingException) {
+    Result.failure(SharingProblem(e.userMessage, e))
+}
+
+private fun problem(context: Context, e: Throwable): SharingProblem {
+    Log.w("Ding", "Sharing failed", e)
+    val words = when ((e as? FirebaseFirestoreException)?.code) {
+        FirebaseFirestoreException.Code.UNAVAILABLE,
+        FirebaseFirestoreException.Code.DEADLINE_EXCEEDED -> R.string.household_offline
+        FirebaseFirestoreException.Code.PERMISSION_DENIED,
+        FirebaseFirestoreException.Code.UNAUTHENTICATED -> R.string.household_refused
+        null -> if (e is TimeoutException) R.string.household_offline else R.string.household_failed
+        else -> R.string.household_failed
+    }
+    return SharingProblem(context.getString(words), e)
 }

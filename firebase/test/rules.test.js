@@ -6,8 +6,13 @@ import {
   assertSucceeds,
   initializeTestEnvironment,
 } from '@firebase/rules-unit-testing';
+import assert from 'node:assert/strict';
 import {
   Bytes,
+  collection,
+  getDocs,
+  query,
+  where,
   arrayRemove,
   arrayUnion,
   deleteField,
@@ -210,6 +215,16 @@ describe('households', () => {
     await start('carol', 'h2');
     await invite('alice', 'h1', 'bob@example.com');
     await assertFails(join('bob', 'h2'));
+  });
+
+  test('the sender can list the invites they sent, the way the app asks', async () => {
+    await start('alice', 'h1');
+    await invite('alice', 'h1', 'bob@example.com');
+    const sent = await assertSucceeds(
+      getDocs(query(collection(db('alice'), 'invites'), where('from', '==', 'alice'))),
+    );
+    assert.equal(sent.size, 1);
+    await assertFails(getDocs(query(collection(db('eve'), 'invites'), where('from', '==', 'alice'))));
   });
 
   test('only members invite, and nobody invites themselves', async () => {

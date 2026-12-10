@@ -176,6 +176,23 @@ class FirestoreCloudTest {
         }
     }
 
+    @Test
+    fun aUserWhoAlreadySyncsInvitesSomeoneAndSeesTheInviteWaiting() {
+        // Already syncing: the usage counter has bytes in the current window.
+        val (timers, sync) = phone("a")
+        timers.addTimer("Eggs", 420u, 1.0)
+        sync.sync(FirestoreCloud(db, uid), mine(), 0.0)
+        val email = auth.currentUser!!.email!!
+        val households = Households(db, uid, email)
+
+        households.invite("Someone.Else@Example.com")
+
+        val household = households.mine().single()
+        assertEquals(listOf(uid), household.emails.keys.toList())
+        assertEquals("someone.else@example.com", households.sent()!!.email)
+        assertEquals(null, households.invited())
+    }
+
     /** Sets the user's usage counter directly in the emulator, past the access rules. */
     private fun usageIs(bytes: Long, windowStart: Instant, writes: Long) {
         val url = URL("http://$HOST:8080/v1/projects/$PROJECT/databases/(default)/documents/usage/$uid")
