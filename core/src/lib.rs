@@ -7,7 +7,7 @@ mod stored;
 mod timer_book;
 mod timers;
 
-pub use error::{DingError, UserFacing};
+pub use error::{DingError, UserFacing, UserMessage};
 pub use timer_book::{ChangeStore, StoreError, TimerBook};
 pub use timers::{Timer, TimerChange};
 

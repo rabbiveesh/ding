@@ -8,17 +8,32 @@ pub trait UserFacing: std::fmt::Display {
     fn user_message(&self) -> String;
 }
 
+/// Words for the user. Its field is private, so the only way to make one is
+/// `From<E: UserFacing>` on `DingError`: no code can hand the app raw error text.
+///
+/// ```compile_fail,E0423
+/// let _ = ding_core::DingError::Failed(ding_core::UserMessage("raw internals".to_string()));
+/// ```
+#[derive(Debug)]
+pub struct UserMessage(String);
+
+impl std::fmt::Display for UserMessage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
 /// The one error the app receives. It crosses into Kotlin as its message alone (a flat
 /// error), and that message is always the user-facing one.
 #[derive(Debug, thiserror::Error, uniffi::Error)]
 #[uniffi(flat_error)]
 pub enum DingError {
     #[error("{0}")]
-    Failed(String),
+    Failed(UserMessage),
 }
 
 impl<E: UserFacing> From<E> for DingError {
     fn from(error: E) -> Self {
-        DingError::Failed(error.user_message())
+        DingError::Failed(UserMessage(error.user_message()))
     }
 }
