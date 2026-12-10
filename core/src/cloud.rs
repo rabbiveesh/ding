@@ -89,4 +89,17 @@ pub trait Cloud: Send + Sync {
     /// time.
     fn bundles_after(&self, space: Space, cursor: Option<String>)
         -> Result<BundlePage, CloudError>;
+    /// Adds piece `index` (of `count`) of the audio of the sound `hash` to `space`, whole
+    /// or not at all.
+    fn add_piece(
+        &self,
+        space: Space,
+        hash: String,
+        index: u32,
+        count: u32,
+        piece: Vec<u8>,
+    ) -> Result<(), CloudError>;
+    /// Every piece of the audio of the sound `hash` in `space`, in order; none if it isn't
+    /// all there.
+    fn pieces(&self, space: Space, hash: String) -> Result<Option<Vec<Vec<u8>>>, CloudError>;
 }

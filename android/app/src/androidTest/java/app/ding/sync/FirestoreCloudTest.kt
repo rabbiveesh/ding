@@ -163,6 +163,19 @@ class FirestoreCloudTest {
         assertEquals(listOf(bread.id), bobPhone.sharing.takeNews(Kind.TIMERS))
     }
 
+    @Test
+    fun aSoundsAudioGoesUpInPiecesAndComesBackWhole() {
+        val cloud = FirestoreCloud(db, uid)
+        cloud.addPiece(Space.User(uid), "abc", 0u, 2u, byteArrayOf(1, 2))
+        cloud.addPiece(Space.User(uid), "abc", 1u, 2u, byteArrayOf(3))
+        val pieces = cloud.pieces(Space.User(uid), "abc")!!
+        assertEquals(listOf(listOf<Byte>(1, 2), listOf<Byte>(3)), pieces.map { it.toList() })
+        assertEquals(null, cloud.pieces(Space.User(uid), "missing"))
+        assertThrows(CloudException.Refused::class.java) {
+            cloud.addPiece(Space.User("someone-else"), "abc", 0u, 1u, byteArrayOf(1))
+        }
+    }
+
     /** Sets the user's usage counter directly in the emulator, past the access rules. */
     private fun usageIs(bytes: Long, windowStart: Instant, writes: Long) {
         val url = URL("http://$HOST:8080/v1/projects/$PROJECT/databases/(default)/documents/usage/$uid")

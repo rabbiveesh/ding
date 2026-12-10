@@ -10,6 +10,7 @@ import com.google.android.gms.tasks.Tasks
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.Blob
 import com.google.firebase.firestore.CollectionReference
+import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -51,10 +52,38 @@ class FirestoreCloud(private val db: FirebaseFirestore, private val uid: String)
         )
     }
 
-    private fun bundlesOf(space: Space): CollectionReference = when (space) {
-        is Space.User -> db.collection("users").document(space.uid).collection(BUNDLES)
-        is Space.Household -> db.collection("households").document(space.id).collection(BUNDLES)
+    override fun addPiece(space: Space, hash: String, index: UInt, count: UInt, piece: ByteArray) = guarded {
+        val id = "$hash.$index"
+        val document = spaceOf(space).collection(SOUNDS).document(id)
+        Usage.counted(db, uid, id, piece.size.toLong()) { tx ->
+            tx.set(
+                document,
+                mapOf(
+                    "data" to Blob.fromBytes(piece),
+                    "hash" to hash,
+                    "n" to index.toLong(),
+                    "of" to count.toLong(),
+                    "at" to FieldValue.serverTimestamp(),
+                    "by" to uid
+                )
+            )
+        }
     }
+
+    override fun pieces(space: Space, hash: String): List<ByteArray>? = guarded {
+        val sounds = spaceOf(space).collection(SOUNDS)
+        val first = await(sounds.document("$hash.0").get(Source.SERVER)).takeIf { it.exists() } ?: return@guarded null
+        val count = first.getLong("of") ?: return@guarded null
+        val rest = (1 until count).map { n -> await(sounds.document("$hash.$n").get(Source.SERVER)) }
+        (listOf(first) + rest).map { it.getBlob("data")?.toBytes() ?: return@guarded null }
+    }
+
+    private fun spaceOf(space: Space): DocumentReference = when (space) {
+        is Space.User -> db.collection("users").document(space.uid)
+        is Space.Household -> db.collection("households").document(space.id)
+    }
+
+    private fun bundlesOf(space: Space): CollectionReference = spaceOf(space).collection(BUNDLES)
 
     /** Where a pull got to: the last bundle's time and id, as one string the core keeps. */
     private data class Cursor(val at: Timestamp, val id: String) {
@@ -91,8 +120,8 @@ class FirestoreCloud(private val db: FirebaseFirestore, private val uid: String)
     }
 
     private companion object {
-        const val USAGE = "usage"
         const val BUNDLES = "bundles"
+        const val SOUNDS = "sounds"
         const val PAGE = 20
         const val TIMEOUT_SECS = 60L
     }

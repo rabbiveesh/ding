@@ -16,6 +16,7 @@ use crate::bundle::{decode_bundle, encode_bundle, into_bundles, sendable, Bundle
 use crate::cloud::{Cloud, Space};
 use crate::error::DingError;
 use crate::routes::Routes;
+use crate::sounds::{audio_key, joined, pieces};
 use crate::store::ChangeStore;
 use crate::stored::{save_parts, syncs, DEVICES, SYNCED, SYNCED_KINDS};
 
@@ -29,6 +30,10 @@ pub struct SyncReport {
     /// The cloud holds saves from a newer version of the app: pulling stopped before them,
     /// and goes on once this app is updated.
     pub needs_update: bool,
+    /// Imported sounds whose audio arrived on this phone.
+    pub sounds_pulled: u32,
+    /// Imported sounds whose audio was sent to the cloud.
+    pub sounds_pushed: u32,
 }
 
 /// Syncs this phone's saves with the cloud. One sync at a time.
@@ -88,8 +93,10 @@ impl Syncer {
         }
         // Where things go follows from everything on the phone, pulled saves included.
         let routes = Routes::read(self.store.as_ref())?;
+        report.sounds_pulled = self.pull_audio(cloud.as_ref(), &spaces, &routes, &mut state)?;
         for space in &spaces {
             report.pushed += self.push(cloud.as_ref(), space, &routes, &mut state)?;
+            report.sounds_pushed += self.push_audio(cloud.as_ref(), space, &routes, &mut state)?;
         }
         state.save(self.store.as_ref())?;
         Ok(report)
@@ -97,6 +104,76 @@ impl Syncer {
 }
 
 impl Syncer {
+    /// Fetches the audio of the imported sounds this phone knows of but doesn't have, from
+    /// whichever space has it. Until it arrives, what rings with it rings with the default.
+    fn pull_audio(
+        &self,
+        cloud: &dyn Cloud,
+        spaces: &[Space],
+        routes: &Routes,
+        state: &mut State,
+    ) -> Result<u32, DingError> {
+        let mut pulled = 0;
+        for hash in routes.sounds() {
+            let key = audio_key(hash.clone());
+            if self.store.get(key.clone())?.is_some() {
+                continue;
+            }
+            for space in spaces {
+                let Some(pieces) = cloud.pieces(space.clone(), hash.clone())? else {
+                    continue;
+                };
+                // Pieces that don't add up to the sound its hash names are never kept.
+                if let Some(audio) = joined(hash, &pieces) {
+                    self.store.put(key.clone(), audio)?;
+                    let cursor = state.cursor(space);
+                    state.record(self.store.as_ref(), space, vec![key], cursor)?;
+                    pulled += 1;
+                    break;
+                }
+            }
+        }
+        Ok(pulled)
+    }
+
+    /// Sends `space` the audio of the imported sounds it should hold and doesn't, once each.
+    fn push_audio(
+        &self,
+        cloud: &dyn Cloud,
+        space: &Space,
+        routes: &Routes,
+        state: &mut State,
+    ) -> Result<u32, DingError> {
+        let hashes: Vec<String> = match space {
+            Space::User { .. } => routes.private_sounds().cloned().collect(),
+            Space::Household { id } => routes.sounds_in(id).cloned().collect(),
+        };
+        let mut pushed = 0;
+        for hash in hashes {
+            let key = audio_key(hash.clone());
+            if state.holds(space, &key) {
+                continue;
+            }
+            let Some(audio) = self.store.get(key.clone())? else {
+                continue;
+            };
+            let pieces = pieces(&audio);
+            for (index, piece) in pieces.iter().enumerate() {
+                cloud.add_piece(
+                    space.clone(),
+                    hash.clone(),
+                    index as u32,
+                    pieces.len() as u32,
+                    piece.to_vec(),
+                )?;
+            }
+            let cursor = state.cursor(space);
+            state.record(self.store.as_ref(), space, vec![key], cursor)?;
+            pushed += 1;
+        }
+        Ok(pushed)
+    }
+
     fn pull(
         &self,
         cloud: &dyn Cloud,
@@ -379,18 +456,23 @@ pub mod fake {
     use super::*;
     use crate::cloud::{BundlePage, CloudBundle, CloudError};
 
-    /// A cloud kept in memory: each space's bundles in the order they were added.
+    /// One sound's pieces of audio in one space: by index, with how many there are.
+    pub type Pieces = BTreeMap<u32, (u32, Vec<u8>)>;
+
+    /// A cloud kept in memory: each space's bundles in the order they were added, and its
+    /// pieces of audio by (hash, index).
     #[derive(Default)]
     pub struct FakeCloud {
         pub spaces: Mutex<BTreeMap<Space, Vec<Vec<u8>>>>,
+        pub pieces: Mutex<BTreeMap<(Space, String), Pieces>>,
         pub page_size: usize,
     }
 
     impl FakeCloud {
         pub fn new() -> Arc<Self> {
             Arc::new(FakeCloud {
-                spaces: Mutex::default(),
                 page_size: 2,
+                ..FakeCloud::default()
             })
         }
 
@@ -409,6 +491,34 @@ pub mod fake {
     }
 
     impl Cloud for FakeCloud {
+        fn add_piece(
+            &self,
+            space: Space,
+            hash: String,
+            index: u32,
+            count: u32,
+            piece: Vec<u8>,
+        ) -> Result<(), CloudError> {
+            self.pieces
+                .lock()
+                .unwrap()
+                .entry((space, hash))
+                .or_default()
+                .insert(index, (count, piece));
+            Ok(())
+        }
+
+        fn pieces(&self, space: Space, hash: String) -> Result<Option<Vec<Vec<u8>>>, CloudError> {
+            let all = self.pieces.lock().unwrap();
+            let Some(pieces) = all.get(&(space, hash)) else {
+                return Ok(None);
+            };
+            let count = pieces.values().next().map_or(0, |(count, _)| *count);
+            Ok((0..count)
+                .map(|n| pieces.get(&n).map(|(_, p)| p.clone()))
+                .collect())
+        }
+
         fn add_bundle(&self, space: Space, _: String, bundle: Vec<u8>) -> Result<(), CloudError> {
             self.spaces
                 .lock()
@@ -444,6 +554,23 @@ pub mod fake {
     pub struct OfflineCloud;
 
     impl Cloud for OfflineCloud {
+        fn add_piece(
+            &self,
+            _: Space,
+            _: String,
+            _: u32,
+            _: u32,
+            _: Vec<u8>,
+        ) -> Result<(), CloudError> {
+            Err(CloudError::Offline {
+                reason: "no network".to_string(),
+            })
+        }
+        fn pieces(&self, _: Space, _: String) -> Result<Option<Vec<Vec<u8>>>, CloudError> {
+            Err(CloudError::Offline {
+                reason: "no network".to_string(),
+            })
+        }
         fn add_bundle(&self, _: Space, _: String, _: Vec<u8>) -> Result<(), CloudError> {
             Err(CloudError::Offline {
                 reason: "no network".to_string(),

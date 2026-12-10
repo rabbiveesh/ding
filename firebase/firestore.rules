@@ -106,6 +106,26 @@ service cloud.firestore {
       allow create: if isUser(uid) && validBundle(id);
     }
 
+    // ---- Sounds: imported audio in pieces, `{hash}.{n}`, immutable once written. ----
+
+    function validPiece(id) {
+      let piece = request.resource.data;
+      return piece.keys().hasOnly(['data', 'hash', 'n', 'of', 'at', 'by'])
+        && piece.data is bytes
+        && piece.data.size() <= limits().uploadBytes
+        && piece.hash is string
+        && piece.n is int && piece.of is int && piece.n >= 0 && piece.n < piece.of
+        && id == piece.hash + '.' + string(piece.n)
+        && piece.at == request.time
+        && piece.by == request.auth.uid
+        && raisesUsage(id, piece.data.size());
+    }
+
+    match /users/{uid}/sounds/{id} {
+      allow read: if isUser(uid);
+      allow create: if isUser(uid) && validPiece(id);
+    }
+
     // ---- Households: sets shared between people, who join by email invite. ----
 
     match /households/{hid} {
@@ -129,6 +149,11 @@ service cloud.firestore {
       match /bundles/{id} {
         allow read: if isMember(hid);
         allow create: if isMember(hid) && validBundle(id);
+      }
+
+      match /sounds/{id} {
+        allow read: if isMember(hid);
+        allow create: if isMember(hid) && validPiece(id);
       }
     }
 

@@ -32,6 +32,13 @@ pub const SETS: &str = "sets:";
 /// The key prefix of answers to "Save this timer?".
 pub const RECENTS: &str = "recents:";
 
+/// The key prefix of imported sounds' names and lengths (by the hash of their audio).
+pub const SOUNDS: &str = "sounds:";
+
+/// The key prefix of imported sounds' audio (compressed, by its hash). It reaches other
+/// devices in pieces of its own (`sync`), not as saves.
+pub const AUDIO: &str = "audio:";
+
 /// The key prefix of whose each device is.
 pub const DEVICES: &str = "devices:";
 
@@ -41,7 +48,7 @@ pub const SYNCED: &str = "synced:";
 
 /// The kinds of data that sync between devices, by key prefix. This phone's own alarm
 /// state and sync's bookkeeping stay on the phone.
-pub const SYNCED_KINDS: [&str; 6] = [TIMERS, SETS, ALARMS, RUNS, RECENTS, DEVICES];
+pub const SYNCED_KINDS: [&str; 7] = [TIMERS, SETS, ALARMS, RUNS, RECENTS, DEVICES, SOUNDS];
 
 /// Whether the entry under `key` is one that syncs to the cloud.
 pub fn syncs(key: &str) -> bool {

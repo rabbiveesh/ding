@@ -64,6 +64,7 @@ Android only. Timers and alarms. No stopwatch, no Wear OS.
 - Sounds are compressed (Opus) and stored in Firestore, sliced into documents under the 1 MB document limit, addressed by the hash of their content, so the same sound is never uploaded twice.
 - A **clip** is a section of a sound (start and end). One song can be sliced into different clips for different alarms in a set without storing it again.
 - If a sound hasn't downloaded yet on a device, ring with a default tone. Never go silent.
+- Importing: "Import a sound…" in the sound picker takes any audio file the phone can read, cut at 10 minutes, compressed to mono Opus at 32 kbps (about 2.4 MB for 10 minutes). It is named after the file. Picking it (or one of "Your sounds") asks which part should ring: a start and end, with Play to try it. Each timer, alarm or set can use its own clip of the same sound.
 
 ## 8. Shared edits and conflicts
 

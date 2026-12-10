@@ -9,6 +9,7 @@ import app.ding.core.RecentBook
 import app.ding.core.RunBook
 import app.ding.core.SetBook
 import app.ding.core.Sharing
+import app.ding.core.SoundBook
 import app.ding.core.Syncer
 import app.ding.core.TimerBook
 import app.ding.data.DeviceId
@@ -37,6 +38,7 @@ sealed interface OpenedBooks {
         val rings: Rings,
         val syncer: Syncer,
         val sharing: Sharing,
+        val sounds: SoundBook,
         /** Takes in saves that sync put in storage. */
         val reload: () -> Unit
     ) : OpenedBooks
@@ -59,6 +61,7 @@ class DingApp :
             val sets = SetBook.open(sharing, timers)
             val alarms = AlarmBook.open(store, device, sets)
             val recents = RecentBook.open(store, device, runs, timers)
+            val sounds = SoundBook.open(store, device)
             val rings = Rings(this, runs, alarms)
             OpenedBooks.Ready(
                 timers,
@@ -69,7 +72,9 @@ class DingApp :
                 rings,
                 Syncer(phone, device),
                 sharing,
+                sounds,
                 reload = {
+                    sounds.reload()
                     timers.reload()
                     runs.reload()
                     sets.reload()
@@ -150,6 +155,8 @@ fun Context.phoneAlarms(): PhoneAlarms? = ready()?.alarms
 fun Context.rings(): Rings? = ready()?.rings
 
 fun Context.sets(): SetBook? = ready()?.sets
+
+fun Context.soundBook(): SoundBook? = ready()?.sounds
 
 /** Ticks whenever saves from other devices have been taken in. */
 fun Context.tookInUpdates() = (applicationContext as DingApp).tookInUpdates

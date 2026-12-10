@@ -47,7 +47,8 @@ class FileChangeStore(private val dir: File) : ChangeStore {
         Unit
     }
 
-    private fun fileFor(key: String) = File(dir, URLEncoder.encode(key, Charsets.UTF_8.name()))
+    /** The file the entry under [key] is kept in (there or not). */
+    fun fileFor(key: String) = File(dir, URLEncoder.encode(key, Charsets.UTF_8.name()))
 
     private fun keyOf(file: File) = URLDecoder.decode(file.name, Charsets.UTF_8.name())
 

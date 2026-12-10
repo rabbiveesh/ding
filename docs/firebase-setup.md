@@ -91,6 +91,10 @@ cd firebase && npx firebase-tools deploy --only firestore:rules --project ding-2
 - `users/{uid}/bundles/{id}`: the user's own saves, in bundles (`core/src/bundle.rs`):
   `data` (the bundle's bytes), `at` (when the cloud took it in), `by` (who sent it).
   Immutable once written.
+- `users/{uid}/sounds/{hash}.{n}` and `households/{id}/sounds/{hash}.{n}`: the audio of an
+  imported sound, in pieces of at most 900 KB (`data`, `hash`, `n`, `of`, `at`, `by`),
+  counted against the uploader's bytes. A sound something shared rings with is stored in
+  that household only; other imported sounds in the user's own space. Immutable.
 - `households/{id}`: the people sharing sets: `members` (uids, at most two) and `emails`
   (uid to email). Each person adds or removes only themselves; joining needs an invite.
 - `households/{id}/bundles/{id}`: the saves of what is shared with the household (sets

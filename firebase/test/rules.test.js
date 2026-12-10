@@ -244,3 +244,43 @@ describe('households', () => {
     await assertFails(start('alice', 'h1'));
   });
 });
+
+describe('sounds', () => {
+  /** Uploads piece `n` of `of` of the sound `hash`, the way the app does. */
+  const piece = (uid, hash, n, of, size, { space = `users/${uid}`, id = `${hash}.${n}` } = {}) => {
+    const firestore = db(uid);
+    return counted(firestore, uid, id, size, (tx) =>
+      tx.set(doc(firestore, `${space}/sounds/${id}`), {
+        data: bytes(size),
+        hash,
+        n,
+        of,
+        at: serverTimestamp(),
+        by: uid,
+      }),
+    );
+  };
+
+  test("a user uploads a sound's pieces, counted against their bytes, and reads them back", async () => {
+    await assertSucceeds(piece('alice', 'abc', 0, 2, 500));
+    await assertSucceeds(piece('alice', 'abc', 1, 2, 300));
+    await assertSucceeds(getDoc(doc(db('alice'), 'users/alice/sounds/abc.1')));
+    await assertFails(getDoc(doc(db('bob'), 'users/alice/sounds/abc.1')));
+  });
+
+  test("a piece must be filed under its sound's hash and number", async () => {
+    await assertFails(piece('alice', 'abc', 0, 1, 10, { id: 'xyz.0' }));
+    await assertFails(piece('alice', 'abc', 2, 2, 10));
+  });
+
+  test('pieces past the byte cap are refused', async () => {
+    await usageIs('alice', { bytes: 20 * 1024 * 1024 - 100, last: 'x', windowStart: Timestamp.now(), writes: 1 });
+    await assertFails(piece('alice', 'abc', 0, 1, 500));
+  });
+
+  test('pieces can never be changed or deleted', async () => {
+    await piece('alice', 'abc', 0, 1, 10);
+    await assertFails(setDoc(doc(db('alice'), 'users/alice/sounds/abc.0'), { data: bytes(1) }));
+    await assertFails(deleteDoc(doc(db('alice'), 'users/alice/sounds/abc.0')));
+  });
+});

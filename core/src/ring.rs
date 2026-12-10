@@ -17,6 +17,14 @@ pub enum Sound {
     Phone { uri: String },
     /// One of the sounds that come with the app, by its id.
     Bundled { id: String },
+    /// A stretch (a clip) of a sound the user imported, by the hash of its compressed
+    /// audio: from `start_ms` to `end_ms` into it. One sound can give many clips.
+    #[serde(rename_all = "camelCase")]
+    Imported {
+        hash: String,
+        start_ms: u32,
+        end_ms: u32,
+    },
 }
 
 /// How the phone vibrates while ringing.
