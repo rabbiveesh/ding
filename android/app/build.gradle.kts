@@ -1,6 +1,12 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.ktlint)
+}
+
+// Generated UniFFI bindings are not ours to format.
+ktlint {
+    filter { exclude { it.file.path.contains("/build/") } }
 }
 
 android {

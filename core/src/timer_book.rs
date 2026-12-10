@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use change_graph::{record, Edit, Stamp};
 
-use crate::stored::{change_key, decode, encode, CHANGE_KEY_PREFIX};
+use crate::stored::{decode, encode, save_key, CHANGE_KEY_PREFIX};
 use crate::timers::{new_timer_edits, timers, Timer, TimerChange};
 
 /// Storage failed in the app.
@@ -27,7 +27,8 @@ impl From<uniffi::UnexpectedUniFFICallbackError> for StoreError {
 /// unstorage driver. It knows nothing about timers; implemented in Kotlin.
 #[uniffi::export(with_foreign)]
 pub trait ChangeStore: Send + Sync {
-    /// Keeps `value` under `key`. Keys are unique per change, so nothing is overwritten.
+    /// Keeps `value` under `key`, whole or not at all. Keys are unique per save, so
+    /// nothing is overwritten.
     fn put(&self, key: String, value: Vec<u8>) -> Result<(), StoreError>;
     /// Every value whose key starts with `prefix`.
     fn values_under(&self, prefix: String) -> Result<Vec<Vec<u8>>, StoreError>;
@@ -37,8 +38,6 @@ pub trait ChangeStore: Send + Sync {
 pub enum TimerBookError {
     #[error("storage failed: {reason}")]
     Store { reason: String },
-    #[error("a stored change can't be read: {reason}")]
-    Unreadable { reason: String },
 }
 
 impl From<StoreError> for TimerBookError {
@@ -55,6 +54,7 @@ pub struct TimerBook {
     store: Arc<dyn ChangeStore>,
     device: String,
     changes: Mutex<Vec<TimerChange>>,
+    unreadable: u32,
 }
 
 #[uniffi::export]
@@ -62,19 +62,26 @@ impl TimerBook {
     /// Reads the stored log. `device` names this device in every change it records.
     #[uniffi::constructor]
     pub fn open(store: Arc<dyn ChangeStore>, device: String) -> Result<Arc<Self>, TimerBookError> {
-        let changes = store
-            .values_under(CHANGE_KEY_PREFIX.to_string())?
-            .iter()
-            .map(|bytes| decode(bytes))
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|error| TimerBookError::Unreadable {
-                reason: error.to_string(),
-            })?;
+        let mut changes = Vec::new();
+        let mut unreadable = 0;
+        for bytes in store.values_under(CHANGE_KEY_PREFIX.to_string())? {
+            match decode(&bytes) {
+                Ok(saved) => changes.extend(saved),
+                Err(_) => unreadable += 1,
+            }
+        }
         Ok(Arc::new(TimerBook {
             store,
             device,
             changes: Mutex::new(changes),
+            unreadable,
         }))
+    }
+
+    /// How many stored saves this app couldn't read (damaged, or from a newer version of
+    /// the app). They are left in storage untouched and skipped.
+    pub fn unreadable_saves(&self) -> u32 {
+        self.unreadable
     }
 
     /// The saved timers, by name.
@@ -117,8 +124,8 @@ impl TimerBook {
         };
         let mut changes = self.changes.lock().expect("timer log lock");
         let new = record(&changes, id, edits, &stamp);
-        for change in &new {
-            self.store.put(change_key(change), encode(change))?;
+        if let Some(key) = save_key(&new) {
+            self.store.put(key, encode(&new))?;
         }
         changes.extend(new);
         Ok(())
@@ -169,6 +176,31 @@ mod tests {
 
         let reopened = TimerBook::open(store, "phone".to_string()).unwrap();
         assert!(reopened.timers().is_empty());
+    }
+
+    #[test]
+    fn saving_a_timer_writes_it_as_one_entry_so_it_is_never_half_saved() {
+        let store = Arc::new(MemoryStore::default());
+        let book = TimerBook::open(store.clone(), "phone".to_string()).unwrap();
+        book.add_timer("Eggs".to_string(), 420, 1.0).unwrap();
+        assert_eq!(store.0.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_damaged_entry_is_skipped_and_counted_without_losing_the_other_timers() {
+        let store = Arc::new(MemoryStore::default());
+        let book = TimerBook::open(store.clone(), "phone".to_string()).unwrap();
+        let eggs = book.add_timer("Eggs".to_string(), 420, 1.0).unwrap();
+        store
+            .put("changes:zzz".to_string(), b"not json".to_vec())
+            .unwrap();
+        store
+            .put("changes:zzzz".to_string(), br#"{"format":99}"#.to_vec())
+            .unwrap();
+
+        let reopened = TimerBook::open(store, "phone".to_string()).unwrap();
+        assert_eq!(reopened.timers(), vec![eggs]);
+        assert_eq!(reopened.unreadable_saves(), 2);
     }
 
     #[test]

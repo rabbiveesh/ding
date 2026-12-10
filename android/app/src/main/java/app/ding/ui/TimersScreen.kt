@@ -40,6 +40,7 @@ fun TimersScreen(viewModel: TimersViewModel) {
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             NewTimer(onSave = viewModel::add)
+            viewModel.unreadableNotice?.let { Text(it) }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             LazyColumn(Modifier.fillMaxWidth()) {
                 items(timers, key = { it.id }) { timer ->
@@ -47,6 +48,19 @@ fun TimersScreen(viewModel: TimersViewModel) {
                 }
             }
         }
+    }
+}
+
+/** Shown instead of the timers when this phone's saved data can't be opened at all. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CantOpenScreen(message: String) {
+    Scaffold(topBar = { TopAppBar(title = { Text("Ding") }) }) { padding ->
+        Text(
+            message,
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.padding(padding).padding(16.dp),
+        )
     }
 }
 

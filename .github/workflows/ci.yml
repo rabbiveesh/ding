@@ -45,7 +45,7 @@ jobs:
           packages: "platform-tools ndk;27.1.12297006"
       - uses: gradle/actions/setup-gradle@v4
       - working-directory: android
-        run: ./gradlew lint testDebugUnitTest assembleDebug
+        run: ./gradlew ktlintCheck lint testDebugUnitTest assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: ding-debug-apk

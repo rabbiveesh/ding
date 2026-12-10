@@ -16,13 +16,13 @@ Kittens die when you do that. Before writing any non-trivial utility, look for a
 
 ## Do things the right way, not the short way
 
-The short way leads to more dead kittens. Prefer the properly typed, tested, maintainable approach even when a shortcut would work today. For example, Kotlin types for the Rust core are generated from the Rust code by UniFFI, never hand-copied, and values cross the boundary as typed objects. CI runs the tests and lints. Vibe coding sets the pace, not the quality bar.
+The short way leads to more dead kittens. Prefer the properly typed, tested, maintainable approach even when a shortcut would work today. For example, Kotlin types for the Rust core are generated from the Rust code by UniFFI, never hand-copied, and values cross the boundary as typed objects. Every error the user can see has a user-facing message, enforced by the compiler: one exhaustive `when` (no `else`) per error type in `android/app/src/main/java/app/ding/ui/UserMessages.kt`, and only those messages reach the screen, never an exception's own text. CI runs the tests and lints. Vibe coding sets the pace, not the quality bar.
 
 ## Stack
 
 - **Core logic: Rust** (`core/`), exposed to Kotlin with **UniFFI** (`uniffi-bindgen` in library mode, run by Gradle). Pure functions over data: timers, sets, alarms, recents, run history, and suggestions. No I/O, so it can be lifted into a backend or another app.
 - **Data is an immutable append-only log folded by reducers.** Nothing stored is ever rewritten: every edit is a new change record, and current state is a pure fold over the log in the Rust core. The shared `change-graph` crate (rabbiveesh/change-graph, pinned to a git rev until it is on crates.io) handles ordering by what each device had seen, tombstones and conflict detection over any type implementing `Record`. A new kind of data is a new `Record` and field list, not new sync code. Same-field edits made concurrently on two devices are conflicts the user settles, never silently dropped.
-- **Storage boundary: `ChangeStore`**, a trait defined in Rust and implemented in Kotlin, shaped like an unstorage driver (keys and opaque values). Rust encodes each change (`changes:<id>`, with its format version) and decides what to store; Kotlin only keeps bytes. On the phone it is `FileChangeStore` (one file per key). Cloud sync goes behind the same trait.
+- **Storage boundary: `ChangeStore`**, a trait defined in Rust and implemented in Kotlin, shaped like an unstorage driver (keys and opaque values). Rust encodes each save (the changes made together) as one entry (`changes:<first change id>`, with its format version), so a save is stored whole or not at all, and decides what to store; Kotlin only keeps bytes. On the phone it is `FileChangeStore` (one file per key). Cloud sync goes behind the same trait.
 - **App: Kotlin + Jetpack Compose** (`android/`), only for what must be native: UI, exact timers and alarms (`AlarmManager.setAlarmClock`), the full-screen alert, the foreground service, the Glance widget, ringtones and sound import.
 - **Sync: Firebase on the free Spark plan, never Blaze.** Google sign-in, Cloud Firestore through the Firebase Android SDK. No Cloud Storage: sounds are compressed (Opus) and sliced into Firestore documents, addressed by their hash. Access rules give each user their own data and their households'; a per-user byte cap and a write rate limit protect the shared free quota. Sync is debounced: edits are stored on the phone at once and pushed when the app is backgrounded or after a quiet period; pulls happen on start and on return to the foreground.
 - **AI (Claude API): keep it to a minimum**, since every call costs money.
@@ -31,7 +31,7 @@ The short way leads to more dead kittens. Prefer the properly typed, tested, mai
 
 ```sh
 cd core && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
-cd android && ./gradlew lint testDebugUnitTest assembleDebug
+cd android && ./gradlew ktlintCheck lint testDebugUnitTest assembleDebug
 ```
 
 The Android build needs the Android SDK and NDK (version in `android/app/build.gradle.kts`), `cargo-ndk`, and the `aarch64-linux-android` Rust target. Install on a connected phone with `cd android && ./gradlew installDebug`.
