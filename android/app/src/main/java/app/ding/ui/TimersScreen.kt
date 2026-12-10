@@ -27,6 +27,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -46,7 +47,9 @@ fun TimersScreen(viewModel: TimersViewModel) {
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             NewTimer(onSave = viewModel::add)
-            viewModel.unreadableNotice?.let { Text(it) }
+            viewModel.unreadableSaves.takeIf { it > 0u }?.toInt()?.let {
+                Text(pluralStringResource(R.plurals.unreadable_saves, it, it))
+            }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             LazyColumn(Modifier.fillMaxWidth()) {
                 items(timers, key = { it.id }) { timer ->
@@ -79,14 +82,14 @@ private fun NewTimer(onSave: (String, UInt) -> Unit) {
         OutlinedTextField(
             value = name,
             onValueChange = { name = it },
-            label = { Text("Name") },
+            label = { Text(stringResource(R.string.timer_name)) },
             singleLine = true,
             modifier = Modifier.weight(2f)
         )
         OutlinedTextField(
             value = minutes,
             onValueChange = { minutes = it.filter(Char::isDigit) },
-            label = { Text("Min") },
+            label = { Text(stringResource(R.string.timer_minutes)) },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             modifier = Modifier.weight(1f)
@@ -100,14 +103,14 @@ private fun NewTimer(onSave: (String, UInt) -> Unit) {
         },
         enabled = name.isNotBlank() && parsedMinutes != null,
         modifier = Modifier.fillMaxWidth()
-    ) { Text("Save timer") }
+    ) { Text(stringResource(R.string.save_timer)) }
 }
 
 @Composable
 private fun SavedTimer(timer: Timer, onDelete: () -> Unit) {
     ListItem(
         supportingContent = { Text(formatDuration(timer.durationSecs)) },
-        trailingContent = { TextButton(onClick = onDelete) { Text("Delete") } }
+        trailingContent = { TextButton(onClick = onDelete) { Text(stringResource(R.string.delete_timer)) } }
     ) { Text(timer.name, style = MaterialTheme.typography.titleLarge) }
 }
 

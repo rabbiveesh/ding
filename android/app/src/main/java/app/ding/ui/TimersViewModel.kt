@@ -18,8 +18,8 @@ class TimersViewModel(private val book: TimerBook) : ViewModel() {
     /** The last failure, as the user should read it. */
     val error: StateFlow<String?> = _error.asStateFlow()
 
-    /** A standing notice about saved entries that couldn't be read. */
-    val unreadableNotice: String? = unreadableSavesMessage(book.unreadableSaves())
+    /** How many saved entries this version of the app couldn't read. */
+    val unreadableSaves: UInt = book.unreadableSaves()
 
     fun add(name: String, minutes: UInt) = edit { book.addTimer(name, minutes * 60u, now()) }
 
