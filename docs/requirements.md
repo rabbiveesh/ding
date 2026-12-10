@@ -39,6 +39,7 @@ Android only. Timers and alarms. No stopwatch, no Wear OS.
 - Quick-start row of common durations, learned from history.
 - Running timers show countdown, stop, and +1 min.
 - Fallback when nothing is pinned: most recently used saved timers.
+- Up to 6 saved timers show. Quick-start durations are the 4 run most often in the last 30 days (more recent first among equals), topped up with 1, 3, 5 and 10 minutes, shortest first. Pinning is a switch in the timer's editor, and is part of the timer (it syncs).
 
 ## 5. Run history
 

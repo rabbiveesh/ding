@@ -12,6 +12,7 @@ use crate::runs::{
 use crate::store::ChangeStore;
 use crate::stored::RUNS;
 use crate::timers::Timer;
+use crate::widget::{quick_starts, widget_timers, Widget, WidgetRules};
 
 /// This device's run history, and the timers going now.
 #[derive(uniffi::Object)]
@@ -105,6 +106,19 @@ impl RunBook {
         })
     }
 
+    /// What the home screen widget shows at `now_ms`, given the saved timers.
+    pub fn widget(&self, saved: Vec<Timer>, now_ms: f64) -> Widget {
+        let rules = WidgetRules::default();
+        let history = self.history();
+        let (timers, pinned) = widget_timers(&saved, &history, &rules);
+        Widget {
+            timers,
+            pinned,
+            quick_starts_secs: quick_starts(&history, &rules, now_ms),
+            running: self.running(now_ms),
+        }
+    }
+
     /// Every run, newest first.
     pub fn history(&self) -> Vec<Run> {
         self.log.read(runs)
@@ -143,6 +157,7 @@ mod tests {
             duration_secs: 420,
             set_id: None,
             sound: None,
+            pinned: false,
         }
     }
 

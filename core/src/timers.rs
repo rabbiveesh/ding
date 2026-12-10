@@ -16,6 +16,8 @@ pub struct Timer {
     pub set_id: Option<String>,
     /// Its own sound, instead of its set's.
     pub sound: Option<Sound>,
+    /// Shown on the home screen widget.
+    pub pinned: bool,
 }
 
 /// One field of a timer, set to a new value.
@@ -26,6 +28,7 @@ pub enum TimerEdit {
     DurationSecs(u32),
     SetId(Option<String>),
     Sound(Option<Sound>),
+    Pinned(bool),
 }
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -35,6 +38,7 @@ pub enum TimerField {
     DurationSecs,
     SetId,
     Sound,
+    Pinned,
 }
 
 /// A change to a timer, as storage keeps it.
@@ -47,6 +51,7 @@ pub struct TimerDraft {
     duration_secs: Option<u32>,
     set_id: Option<String>,
     sound: Option<Sound>,
+    pinned: bool,
 }
 
 impl Record for TimerDraft {
@@ -59,6 +64,7 @@ impl Record for TimerDraft {
             TimerEdit::DurationSecs(_) => TimerField::DurationSecs,
             TimerEdit::SetId(_) => TimerField::SetId,
             TimerEdit::Sound(_) => TimerField::Sound,
+            TimerEdit::Pinned(_) => TimerField::Pinned,
         }
     }
 
@@ -68,6 +74,7 @@ impl Record for TimerDraft {
             TimerEdit::DurationSecs(secs) => self.duration_secs = Some(*secs),
             TimerEdit::SetId(set_id) => self.set_id = set_id.clone(),
             TimerEdit::Sound(sound) => self.sound = sound.clone(),
+            TimerEdit::Pinned(pinned) => self.pinned = *pinned,
         }
     }
 }
@@ -80,6 +87,7 @@ impl TimerDraft {
             duration_secs: self.duration_secs?,
             set_id: self.set_id,
             sound: self.sound,
+            pinned: self.pinned,
         })
     }
 }
@@ -154,6 +162,9 @@ pub fn timer_edits(before: Option<&Timer>, after: &Timer) -> Vec<Edit<TimerEdit>
     if before.map_or(after.sound.is_some(), |t| t.sound != after.sound) {
         edits.push(Edit::Set(TimerEdit::Sound(after.sound.clone())));
     }
+    if before.map_or(after.pinned, |t| t.pinned != after.pinned) {
+        edits.push(Edit::Set(TimerEdit::Pinned(after.pinned)));
+    }
     edits
 }
 
@@ -180,6 +191,7 @@ mod tests {
                 duration_secs: 420,
                 set_id: None,
                 sound: None,
+                pinned: false,
             }]
         );
     }
@@ -255,6 +267,7 @@ mod tests {
             duration_secs: secs,
             set_id: None,
             sound: None,
+            pinned: false,
         };
         assert_eq!(checked(timer("  ", 60)), Err(TimerError::NoName));
         assert_eq!(checked(timer("Tea", 0)), Err(TimerError::NoTime));

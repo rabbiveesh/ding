@@ -123,6 +123,7 @@ mod tests {
             duration_secs: 1800,
             set_id: set_id.map(str::to_string),
             sound,
+            pinned: false,
         }
     }
 

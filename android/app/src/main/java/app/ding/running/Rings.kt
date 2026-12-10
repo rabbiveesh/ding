@@ -5,6 +5,7 @@ import app.ding.core.AlarmBook
 import app.ding.core.RingingAlarm
 import app.ding.core.RunBook
 import app.ding.core.RunningTimer
+import app.ding.widget.DingWidget
 import java.util.TimeZone
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
@@ -44,12 +45,13 @@ class Rings(private val context: Context, private val runs: RunBook, private val
         }
     }
 
-    /** Brings the phone in step: the next ring's alarm, and the service. Call after every change. */
+    /** Brings the phone in step: the next ring's alarm, the service, and the widget. Call after every change. */
     fun refresh() {
         val now = clock()
         RingAlarm.set(context, nextRingMs(now))
         RingService.refresh(context, anyGoing = !going(now).isEmpty)
         changes.update { it + 1 }
+        DingWidget.update(context)
     }
 
     /** At start-up: alarm rings missed while the phone was off are skipped, not rung hours late. */

@@ -12,6 +12,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -39,6 +40,7 @@ fun TimerEditor(timer: Timer, sets: List<Set>, onSave: (Timer) -> Unit, onDelete
     var minutes by rememberSaveable { mutableStateOf((timer.durationSecs / 60u).toString()) }
     var setId by rememberSaveable { mutableStateOf(timer.setId) }
     var sound by remember { mutableStateOf(timer.sound) }
+    var pinned by rememberSaveable { mutableStateOf(timer.pinned) }
     var pickingSound by remember { mutableStateOf(false) }
     val parsedMinutes = minutes.toUIntOrNull()
     AlertDialog(
@@ -74,6 +76,11 @@ fun TimerEditor(timer: Timer, sets: List<Set>, onSave: (Timer) -> Unit, onDelete
                     headlineContent = { Text(stringResource(R.string.sound)) },
                     supportingContent = { Text(sound?.title(context) ?: stringResource(R.string.sound_of_set)) }
                 )
+                ListItem(
+                    modifier = Modifier.clickable { pinned = !pinned },
+                    headlineContent = { Text(stringResource(R.string.pin_to_widget)) },
+                    trailingContent = { Switch(checked = pinned, onCheckedChange = null) }
+                )
                 TextButton(onClick = onDelete, modifier = Modifier.align(Alignment.End)) {
                     Text(stringResource(R.string.delete_timer), color = MaterialTheme.colorScheme.error)
                 }
@@ -82,7 +89,15 @@ fun TimerEditor(timer: Timer, sets: List<Set>, onSave: (Timer) -> Unit, onDelete
         confirmButton = {
             TextButton(
                 onClick = {
-                    onSave(timer.copy(name = name, durationSecs = parsedMinutes!! * 60u, setId = setId, sound = sound))
+                    onSave(
+                        timer.copy(
+                            name = name,
+                            durationSecs = parsedMinutes!! * 60u,
+                            setId = setId,
+                            sound = sound,
+                            pinned = pinned
+                        )
+                    )
                 },
                 enabled = parsedMinutes != null
             ) { Text(stringResource(R.string.save_timer)) }
