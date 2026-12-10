@@ -14,15 +14,13 @@ import app.ding.core.TimerBook
 import app.ding.data.DeviceId
 import app.ding.data.FileChangeStore
 import app.ding.data.PhoneStorage
+import app.ding.data.ViewerCache
 import app.ding.running.PhoneAlarms
 import app.ding.running.RingNotifications
 import app.ding.running.Rings
 import app.ding.running.RunningTimers
-import app.ding.sync.Account
-import app.ding.sync.Households
 import app.ding.sync.SyncSchedule
 import app.ding.sync.SyncingChangeStore
-import com.google.firebase.auth.FirebaseUser
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -82,9 +80,8 @@ class DingApp :
         } catch (e: DingException) {
             OpenedBooks.Failed(e)
         }
-        // Before the first unlock nobody is signed in yet, and the cache isn't readable.
-        val user = Account.current(this)
-        viewAs(opened, user, if (user != null) Households.cached(this) else emptyList())
+        // Who looked last: sign-in itself isn't readable before the phone's first unlock.
+        ViewerCache.read(this).let { viewAs(opened, it?.uid, it?.households.orEmpty()) }
         opened
     }
 
@@ -94,18 +91,21 @@ class DingApp :
     val tookInUpdates: StateFlow<Long> = tookInCount.asStateFlow()
 
     /**
-     * Shows what [user] sees: their sets and those of [households]; with nobody signed in
-     * (or before the phone's first unlock), everything on the phone.
+     * Shows what the user [uid] sees: their sets and those of [households]; with nobody
+     * signed in, everything on the phone. Remembered for the next start.
      */
-    fun viewAs(user: FirebaseUser?, households: List<String>) = viewAs(books, user, households)
+    fun viewAs(uid: String?, households: List<String>) {
+        ViewerCache.write(this, uid?.let { ViewerCache.Viewer(it, households) })
+        viewAs(books, uid, households)
+    }
 
-    private fun viewAs(opened: OpenedBooks, user: FirebaseUser?, households: List<String>) {
+    private fun viewAs(opened: OpenedBooks, uid: String?, households: List<String>) {
         val ready = opened as? OpenedBooks.Ready ?: return
         try {
-            if (user == null) {
+            if (uid == null) {
                 ready.sharing.viewAsAnyone()
             } else {
-                ready.sharing.viewAs(user.uid, households, System.currentTimeMillis().toDouble())
+                ready.sharing.viewAs(uid, households, System.currentTimeMillis().toDouble())
             }
         } catch (_: DingException) {
             // This device's note of whose it is couldn't be stored; it is tried again next sync.

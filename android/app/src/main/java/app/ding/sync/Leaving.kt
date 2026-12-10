@@ -21,7 +21,6 @@ fun leaveHousehold(app: DingApp, user: FirebaseUser, households: Households, hou
         )
     }
     households.leave(household)
-    Households.cache(app, emptyList())
-    app.viewAs(user, emptyList())
+    app.viewAs(user.uid, emptyList())
     app.tookIn()
 }

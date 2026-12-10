@@ -1,7 +1,5 @@
 package app.ding.sync
 
-import android.content.Context
-import androidx.core.content.edit
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FieldValue
@@ -97,13 +95,5 @@ class Households(private val db: FirebaseFirestore, private val uid: String, ema
     companion object {
         private const val HOUSEHOLDS = "households"
         private const val INVITES = "invites"
-        private const val PREFS = "households"
-
-        /** The household ids last seen, so the right things show before the first sync. */
-        fun cached(context: Context): List<String> =
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getStringSet("ids", null)?.toList().orEmpty()
-
-        fun cache(context: Context, ids: List<String>) =
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putStringSet("ids", ids.toSet()) }
     }
 }

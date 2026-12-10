@@ -62,7 +62,6 @@ fun HouseholdSection(user: FirebaseUser) {
                 try {
                     action()
                     val household = households.mine().firstOrNull()
-                    Households.cache(context, listOfNotNull(household?.id))
                     Sharing(household, households.sent(), households.invited())
                 } catch (_: ExecutionException) {
                     null
@@ -72,7 +71,10 @@ fun HouseholdSection(user: FirebaseUser) {
                     null
                 }
             }
-            if (result != null) sharing = result
+            if (result != null) {
+                sharing = result
+                app.viewAs(user.uid, listOfNotNull(result.household?.id))
+            }
             problem = if (result == null) R.string.household_failed else null
             busy = false
             SyncSchedule.now(context)

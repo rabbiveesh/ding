@@ -74,7 +74,6 @@ object Account {
     /** Signs out. What is on this phone stays; it stops syncing until someone signs in again. */
     fun signOut(context: Context) {
         if (CloudSetup.ready(context)) Firebase.auth.signOut()
-        Households.cache(context, emptyList())
         (context.applicationContext as DingApp).run {
             viewAs(null, emptyList())
             tookIn()
