@@ -34,7 +34,7 @@ cd core && cargo fmt --check && cargo clippy --all-targets -- -D warnings && car
 cd android && ./gradlew ktlintCheck lint testDebugUnitTest assembleDebug
 ```
 
-The Android build needs the Android SDK and NDK (version in `android/app/build.gradle.kts`), `cargo-ndk`, and the `aarch64-linux-android` Rust target. Install on a connected phone with `cd android && ./gradlew installDebug`.
+The Android build needs the Android SDK and NDK (version in `android/app/build.gradle.kts`), `cargo-ndk`, and the `aarch64-linux-android` Rust target. Install on a connected phone with `cd android && ./gradlew installDebug`. To try a build on an x86_64 emulator, add `-Pding.abis=arm64-v8a,x86_64` (and the `x86_64-linux-android` Rust target).
 
 ## Product principles
 
