@@ -14,6 +14,14 @@
       },
       "oauth_client": [
         {
+          "client_id": "906922809584-5jveob72saache334gl6j67v63jhug5m.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "app.ding",
+            "certificate_hash": "2b749167caee8fc0dced68c97a8521db07564972"
+          }
+        },
+        {
           "client_id": "906922809584-u3rmo54evn2knvhpkc6ga9cjegkjpr8t.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
