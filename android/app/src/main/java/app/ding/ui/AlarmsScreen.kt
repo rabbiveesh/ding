@@ -42,9 +42,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
 import app.ding.R
 import app.ding.core.Alarm
+import app.ding.core.AlarmClash
 import app.ding.core.AlarmOnPhone
+import app.ding.core.AlarmVersion
 import app.ding.core.DingException
 import app.ding.core.Set
 import app.ding.core.SetBook
@@ -55,12 +58,15 @@ import app.ding.sounds.title
 import java.time.DayOfWeek
 import java.time.format.TextStyle
 import java.util.Locale
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
 /** The alarms screen's state. */
-class AlarmsViewModel(private val alarms: PhoneAlarms, private val setBook: SetBook) : ViewModel() {
+class AlarmsViewModel(private val alarms: PhoneAlarms, private val setBook: SetBook, tookIn: Flow<Long>) :
+    ViewModel() {
     private val _list = MutableStateFlow(alarms.alarms())
 
     /** Every alarm, with whether and when it rings on this phone. */
@@ -72,11 +78,29 @@ class AlarmsViewModel(private val alarms: PhoneAlarms, private val setBook: SetB
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
 
+    private val _clashes = MutableStateFlow(alarms.clashes())
+
+    /** Alarms changed in the same way on two phones at once: the versions to pick from. */
+    val clashes: StateFlow<List<AlarmClash>> = _clashes.asStateFlow()
+
+    private val _deletedWhileEdited = MutableStateFlow(alarms.deletedWhileEdited())
+
+    /** Alarms deleted on one phone while another was changing them. */
+    val deletedWhileEdited: StateFlow<List<Alarm>> = _deletedWhileEdited.asStateFlow()
+
     /** Reads again: next rings move on as time passes, and sets change on their screen. */
     fun refresh() {
         _list.value = alarms.alarms()
         _sets.value = setBook.sets()
+        _clashes.value = alarms.clashes()
+        _deletedWhileEdited.value = alarms.deletedWhileEdited()
     }
+
+    fun settle(version: AlarmVersion) = edit { alarms.settle(version.changeId) }
+
+    fun restore(alarm: Alarm) = edit { alarms.restore(alarm.id) }
+
+    fun keepDeleted(alarm: Alarm) = delete(alarm)
 
     fun add(draft: AlarmDraft) = edit {
         alarms.add(draft.name, draft.minuteOfDay, draft.weekdays, draft.setId, draft.sound)
@@ -107,6 +131,10 @@ class AlarmsViewModel(private val alarms: PhoneAlarms, private val setBook: SetB
         }
         refresh()
     }
+
+    init {
+        viewModelScope.launch { tookIn.collect { refresh() } }
+    }
 }
 
 /** What the alarm editor collects. */
@@ -124,7 +152,10 @@ fun AlarmsScreen(viewModel: AlarmsViewModel, onBack: () -> Unit) {
     val alarms by viewModel.list.collectAsStateWithLifecycle()
     val sets by viewModel.sets.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
+    val clashes by viewModel.clashes.collectAsStateWithLifecycle()
+    val deletedWhileEdited by viewModel.deletedWhileEdited.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf<AlarmEditing?>(null) }
+    var picking by remember { mutableStateOf<AlarmClash?>(null) }
     LifecycleResumeEffect(Unit) {
         viewModel.refresh()
         onPauseOrDispose { }
@@ -144,6 +175,13 @@ fun AlarmsScreen(viewModel: AlarmsViewModel, onBack: () -> Unit) {
     ) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
             error?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }
+            items(deletedWhileEdited, key = { "deleted/${it.id}" }) { alarm ->
+                DeletedWhileEdited(
+                    alarmTitle(alarm.name, alarm.minuteOfDay),
+                    onKeepDeleted = { viewModel.keepDeleted(alarm) },
+                    onRestore = { viewModel.restore(alarm) }
+                )
+            }
             if (alarms.isEmpty()) {
                 item {
                     Text(stringResource(R.string.no_alarms_yet), Modifier.padding(vertical = 16.dp))
@@ -153,11 +191,32 @@ fun AlarmsScreen(viewModel: AlarmsViewModel, onBack: () -> Unit) {
                 AlarmRow(
                     onPhone,
                     sets,
+                    clash = clashes.firstOrNull { it.alarmId == onPhone.alarm.id },
+                    onPickVersion = { picking = it },
                     onEdit = { editing = AlarmEditing.Existing(onPhone.alarm) },
                     onRingHere = { viewModel.setRingHere(onPhone.alarm, it) }
                 )
             }
         }
+    }
+    picking?.let { clash ->
+        VersionsDialog(
+            clash.versions,
+            record = { it.alarm },
+            describe = { alarm ->
+                listOfNotNull(
+                    formatTimeOfDay(alarm.minuteOfDay),
+                    alarm.name,
+                    days(alarm.weekdays),
+                    sets.find { it.id == alarm.setId }?.name
+                ).joinToString(stringResource(R.string.list_separator))
+            },
+            onPick = {
+                viewModel.settle(it)
+                picking = null
+            },
+            onDismiss = { picking = null }
+        )
     }
     when (val what = editing) {
         null -> Unit
@@ -194,7 +253,14 @@ private sealed interface AlarmEditing {
 }
 
 @Composable
-private fun AlarmRow(onPhone: AlarmOnPhone, sets: List<Set>, onEdit: () -> Unit, onRingHere: (Boolean) -> Unit) {
+private fun AlarmRow(
+    onPhone: AlarmOnPhone,
+    sets: List<Set>,
+    clash: AlarmClash?,
+    onPickVersion: (AlarmClash) -> Unit,
+    onEdit: () -> Unit,
+    onRingHere: (Boolean) -> Unit
+) {
     val context = LocalContext.current
     val alarm = onPhone.alarm
     val details = listOfNotNull(
@@ -218,6 +284,7 @@ private fun AlarmRow(onPhone: AlarmOnPhone, sets: List<Set>, onEdit: () -> Unit,
         supportingContent = {
             Column {
                 details.forEach { Text(it) }
+                clash?.let { VersionsMarker { onPickVersion(it) } }
                 Text(stringResource(R.string.ring_on_this_phone), style = MaterialTheme.typography.labelMedium)
             }
         },

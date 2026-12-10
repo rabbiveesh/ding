@@ -2,11 +2,13 @@ package app.ding
 
 import android.app.Application
 import android.content.Context
+import androidx.work.Configuration
 import app.ding.core.AlarmBook
 import app.ding.core.DingException
 import app.ding.core.RecentBook
 import app.ding.core.RunBook
 import app.ding.core.SetBook
+import app.ding.core.Syncer
 import app.ding.core.TimerBook
 import app.ding.data.DeviceId
 import app.ding.data.FileChangeStore
@@ -15,6 +17,12 @@ import app.ding.running.PhoneAlarms
 import app.ding.running.RingNotifications
 import app.ding.running.Rings
 import app.ding.running.RunningTimers
+import app.ding.sync.SyncSchedule
+import app.ding.sync.SyncingChangeStore
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 /** This phone's timers, sets, runs, recents and alarms, opened from their change logs, or why they couldn't be. */
 sealed interface OpenedBooks {
@@ -24,35 +32,72 @@ sealed interface OpenedBooks {
         val running: RunningTimers,
         val recents: RecentBook,
         val alarms: PhoneAlarms,
-        val rings: Rings
+        val rings: Rings,
+        val syncer: Syncer,
+        /** Takes in saves that sync put in storage. */
+        val reload: () -> Unit
     ) : OpenedBooks
 
     data class Failed(val error: DingException) : OpenedBooks
 }
 
-class DingApp : Application() {
+class DingApp :
+    Application(),
+    Configuration.Provider {
     /** Opened once, the first time it's needed, from device-protected storage (so also before the first unlock). */
     val books: OpenedBooks by lazy {
         try {
-            val store = FileChangeStore(PhoneStorage.changes(this))
+            val phone = FileChangeStore(PhoneStorage.changes(this))
+            val store = SyncingChangeStore(phone) { SyncSchedule.soon(this) }
             val device = DeviceId.of(this)
             val timers = TimerBook.open(store, device)
             val runs = RunBook.open(store, device)
             val sets = SetBook.open(store, device, timers)
             val alarms = AlarmBook.open(store, device, sets)
+            val recents = RecentBook.open(store, device, runs, timers)
             val rings = Rings(this, runs, alarms)
             OpenedBooks.Ready(
                 timers,
                 sets,
                 RunningTimers(runs, rings),
-                RecentBook.open(store, device, runs, timers),
+                recents,
                 PhoneAlarms(alarms, rings),
-                rings
+                rings,
+                Syncer(phone),
+                reload = {
+                    timers.reload()
+                    runs.reload()
+                    sets.reload()
+                    alarms.reload()
+                    recents.reload()
+                }
             )
         } catch (e: DingException) {
             OpenedBooks.Failed(e)
         }
     }
+
+    private val tookInCount = MutableStateFlow(0L)
+
+    /** Ticks whenever saves from other devices have been taken in, so screens read again. */
+    val tookInUpdates: StateFlow<Long> = tookInCount.asStateFlow()
+
+    /** Takes in what sync put in storage, then brings the phone and the screens in step. */
+    fun tookIn() {
+        val ready = books as? OpenedBooks.Ready ?: return
+        try {
+            ready.reload()
+        } catch (_: DingException) {
+            // Storage couldn't be read just now; what was taken in shows on the next start.
+            return
+        }
+        ready.rings.refresh()
+        tookInCount.update { it + 1 }
+    }
+
+    // WorkManager starts on demand (not at process start), since before the first unlock
+    // its database isn't there yet.
+    override val workManagerConfiguration: Configuration get() = Configuration.Builder().build()
 
     override fun onCreate() {
         super.onCreate()
@@ -75,3 +120,6 @@ fun Context.phoneAlarms(): PhoneAlarms? = ready()?.alarms
 fun Context.rings(): Rings? = ready()?.rings
 
 fun Context.sets(): SetBook? = ready()?.sets
+
+/** Ticks whenever saves from other devices have been taken in. */
+fun Context.tookInUpdates() = (applicationContext as DingApp).tookInUpdates

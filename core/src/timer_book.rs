@@ -9,7 +9,10 @@ use crate::error::DingError;
 use crate::log::{edits_of, Log};
 use crate::store::ChangeStore;
 use crate::stored::TIMERS;
-use crate::timers::{checked, timer_edits, timers, Timer, TimerEdit, TimerError};
+use crate::timers::{
+    checked, timer_clashes, timer_edits, timers, timers_deleted_while_edited, Timer, TimerClash,
+    TimerEdit, TimerError,
+};
 
 /// This device's saved timers.
 #[derive(uniffi::Object)]
@@ -31,6 +34,32 @@ impl TimerBook {
     /// the app). They are left in storage untouched and skipped.
     pub fn unreadable_saves(&self) -> u32 {
         self.log.unreadable()
+    }
+
+    /// Takes in saves that arrived in storage from elsewhere (through sync).
+    pub fn reload(&self) -> Result<(), DingError> {
+        self.log.reload()
+    }
+
+    /// Timers changed in the same way on two phones that hadn't seen each other's change.
+    pub fn clashes(&self) -> Vec<TimerClash> {
+        self.log.read(timer_clashes)
+    }
+
+    /// Timers deleted on one phone while another was still changing them, as they were:
+    /// the user decides whether they stay deleted.
+    pub fn deleted_while_edited(&self) -> Vec<Timer> {
+        self.log.read(timers_deleted_while_edited)
+    }
+
+    /// Settles a clash on the version `change_id` made.
+    pub fn settle(&self, change_id: String, at_ms: f64) -> Result<(), DingError> {
+        self.log.settle(&change_id, at_ms)
+    }
+
+    /// Brings back a timer that was deleted while it was being changed elsewhere.
+    pub fn restore(&self, timer_id: String, at_ms: f64) -> Result<(), DingError> {
+        self.log.restore(&timer_id, at_ms)
     }
 
     /// The saved timers, by name.

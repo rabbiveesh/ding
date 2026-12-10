@@ -78,4 +78,28 @@
         <item quantity="one">One saved item couldn\'t be read. Updating the app may fix this.</item>
         <item quantity="other">%d saved items couldn\'t be read. Updating the app may fix this.</item>
     </plurals>
+    <!-- Sync -->
+    <string name="sync">Sync</string>
+    <string name="sync_why">Sign in with Google to keep your timers, sets, alarms and history on all your phones. Everything keeps working without it.</string>
+    <string name="sign_in_with_google">Sign in with Google</string>
+    <string name="sign_in_failed">Couldn\'t sign in. Please try again.</string>
+    <string name="sign_in_offline">Couldn\'t reach Google to sign in. Check the connection and try again.</string>
+    <string name="signed_in_as">Signed in as %1$s</string>
+    <string name="sync_now">Sync now</string>
+    <string name="sign_out">Sign out</string>
+    <string name="sign_out_keeps_data">Signing out keeps everything on this phone; it just stops syncing.</string>
+    <string name="sync_not_yet">Not synced yet since the app started.</string>
+    <string name="syncing">Syncing…</string>
+    <string name="synced_at">Synced at %1$s</string>
+    <string name="synced_at_needs_update">Synced at %1$s. Another phone has a newer version of Ding: update this one to get everything.</string>
+
+    <!-- Two versions of one thing, made on two phones at once -->
+    <string name="two_versions">Two versions</string>
+    <string name="pick_a_version">Pick a version</string>
+    <string name="pick_a_version_why">This was changed on two phones at the same time. Which one should stay?</string>
+    <string name="version_showing">%1$s (showing now)</string>
+    <string name="version_deleted">Deleted</string>
+    <string name="deleted_while_edited">“%1$s” was deleted on one phone while it was being changed on another.</string>
+    <string name="keep_deleted">Keep deleted</string>
+    <string name="bring_back">Bring back</string>
 </resources>

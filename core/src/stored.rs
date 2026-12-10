@@ -32,6 +32,19 @@ pub const SETS: &str = "sets:";
 /// The key prefix of answers to "Save this timer?".
 pub const RECENTS: &str = "recents:";
 
+/// The key prefix of sync's own bookkeeping: what each cloud space is known to hold, and
+/// where pulling from it got to. Never shared.
+pub const SYNCED: &str = "synced:";
+
+/// The kinds of data that sync between devices, by key prefix. This phone's own alarm
+/// state and sync's bookkeeping stay on the phone.
+pub const SYNCED_KINDS: [&str; 5] = [TIMERS, SETS, ALARMS, RUNS, RECENTS];
+
+/// Whether the entry under `key` is one that syncs to the cloud.
+pub fn syncs(key: &str) -> bool {
+    SYNCED_KINDS.iter().any(|prefix| key.starts_with(prefix))
+}
+
 /// The storage key of a save: its kind's prefix and its first change, which is unique.
 pub fn save_key<E>(prefix: &str, changes: &[Change<E>]) -> Option<String> {
     changes.first().map(|first| format!("{prefix}{}", first.id))
@@ -107,6 +120,14 @@ mod tests {
             let v1 = serde_json::json!({ "format": 1, "change": change }).to_string();
             assert_eq!(decode(v1.as_bytes()).unwrap(), vec![change]);
         }
+    }
+
+    #[test]
+    fn this_phones_own_alarm_state_never_syncs() {
+        assert!(syncs("alarms:phone.1.000000"));
+        assert!(!syncs("alarms-here:phone.1.000000"));
+        assert!(!syncs("synced:abc"));
+        assert!(syncs("changes:phone.1.000000"));
     }
 
     #[test]

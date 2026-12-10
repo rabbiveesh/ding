@@ -22,6 +22,16 @@ class PhoneAlarms(private val book: AlarmBook, private val rings: Rings) {
     /** Whether the alarm rings on this phone; other phones are untouched. */
     fun setRingHere(id: String, on: Boolean) = changing { book.setRingHere(id, on, now()) }
 
+    fun clashes() = book.clashes()
+
+    fun deletedWhileEdited() = book.deletedWhileEdited()
+
+    /** Picks one of two versions of an alarm made on two phones at once. */
+    fun settle(changeId: String) = changing { book.settle(changeId, now()) }
+
+    /** Brings back an alarm deleted on another phone while it was being changed. */
+    fun restore(id: String) = changing { book.restore(id, now()) }
+
     fun dismiss(id: String) = changing { book.dismiss(id, now()) }
 
     fun snooze(id: String) = changing { book.snooze(id, now()) }

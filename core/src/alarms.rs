@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::UserFacing;
 use crate::ring::Sound;
 use crate::runs::Weekday;
+use crate::versions::{clashes, deleted_while_edited};
 
 /// An alarm, as the app shows it.
 #[derive(uniffi::Record, Clone, Debug, PartialEq)]
@@ -53,7 +54,7 @@ pub enum AlarmField {
 pub type AlarmChange = Change<AlarmEdit>;
 
 /// An alarm part-way through the log; it exists once it has a time and has been set.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct AlarmDraft {
     name: Option<String>,
     minute_of_day: Option<u16>,
@@ -90,23 +91,68 @@ impl Record for AlarmDraft {
     }
 }
 
+impl AlarmDraft {
+    fn finish(self, id: String) -> Option<Alarm> {
+        Some(Alarm {
+            id,
+            name: self.name,
+            minute_of_day: self.minute_of_day?,
+            weekdays: self.weekdays,
+            set_id: self.set_id,
+            sound: self.sound,
+            armed_at_ms: self.armed_at_ms?,
+        })
+    }
+}
+
+/// One version of an alarm in a clash: settle on it by its change id. No alarm: deleted.
+#[derive(uniffi::Record, Clone, Debug, PartialEq)]
+pub struct AlarmVersion {
+    pub change_id: String,
+    pub alarm: Option<Alarm>,
+}
+
+/// An alarm changed in the same way on two devices that hadn't seen each other's change.
+#[derive(uniffi::Record, Clone, Debug, PartialEq)]
+pub struct AlarmClash {
+    pub alarm_id: String,
+    pub versions: Vec<AlarmVersion>,
+}
+
+/// Every alarm clash waiting for the user. When it rings (`armed_at`) follows from the
+/// other fields, so only clashes the user can see are offered.
+pub fn alarm_clashes(changes: &[AlarmChange]) -> Vec<AlarmClash> {
+    clashes::<AlarmDraft>(changes)
+        .into_iter()
+        .filter(|clash| clash.field != Some(AlarmField::ArmedAt))
+        .filter_map(|clash| clash.finished(|draft, id| draft.finish(id)))
+        .map(|(alarm_id, versions)| AlarmClash {
+            alarm_id,
+            versions: versions
+                .into_iter()
+                .map(|v| AlarmVersion {
+                    change_id: v.change_id,
+                    alarm: v.record,
+                })
+                .collect(),
+        })
+        .collect()
+}
+
+/// Alarms deleted on one device while another was still changing them, as they were.
+pub fn alarms_deleted_while_edited(changes: &[AlarmChange]) -> Vec<Alarm> {
+    deleted_while_edited::<AlarmDraft>(changes)
+        .into_iter()
+        .filter_map(|(id, draft)| draft.finish(id))
+        .collect()
+}
+
 /// The alarms the log adds up to, by time of day.
 pub fn alarms(changes: &[AlarmChange]) -> Vec<Alarm> {
     let mut alarms: Vec<Alarm> = merge::<AlarmDraft>(changes)
         .into_iter()
         .filter(|merged| !merged.deleted)
-        .filter_map(|merged| {
-            let draft = merged.record;
-            Some(Alarm {
-                id: merged.id,
-                name: draft.name,
-                minute_of_day: draft.minute_of_day?,
-                weekdays: draft.weekdays,
-                set_id: draft.set_id,
-                sound: draft.sound,
-                armed_at_ms: draft.armed_at_ms?,
-            })
-        })
+        .filter_map(|merged| merged.record.finish(merged.id))
         .collect();
     alarms.sort_by(|a, b| {
         a.minute_of_day

@@ -2,6 +2,7 @@ package app.ding.data
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -31,5 +32,16 @@ class FileChangeStoreTest {
     @Test
     fun anEmptyPhoneHasNoChanges() {
         assertEquals(0, FileChangeStore(folder.root.resolve("missing")).valuesUnder("changes:").size)
+    }
+
+    @Test
+    fun anEntryIsFoundByItsKeyAndListedUnderItsPrefix() {
+        val store = FileChangeStore(folder.root)
+        store.put("changes:a/b", byteArrayOf(7))
+        store.put("runs:c", byteArrayOf(8))
+
+        assertEquals(listOf("changes:a/b"), store.keysUnder("changes:"))
+        assertArrayEquals(byteArrayOf(7), store.get("changes:a/b"))
+        assertNull(store.get("changes:missing"))
     }
 }

@@ -7,7 +7,9 @@ use change_graph::Edit;
 use crate::error::{DingError, UserFacing};
 use crate::log::{edits_of, Log};
 use crate::ring::{ring_for, Ring, Sound, Vibration};
-use crate::sets::{set_edits, sets, Set, SetEdit};
+use crate::sets::{
+    set_clashes, set_edits, sets, sets_deleted_while_edited, Set, SetClash, SetEdit,
+};
 use crate::store::ChangeStore;
 use crate::stored::SETS;
 use crate::timer_book::TimerBook;
@@ -56,6 +58,32 @@ impl SetBook {
     /// How many stored saves of sets this app couldn't read.
     pub fn unreadable_saves(&self) -> u32 {
         self.log.unreadable()
+    }
+
+    /// Takes in saves that arrived in storage from elsewhere (through sync).
+    pub fn reload(&self) -> Result<(), DingError> {
+        self.log.reload()
+    }
+
+    /// Sets changed in the same way on two phones that hadn't seen each other's change.
+    pub fn clashes(&self) -> Vec<SetClash> {
+        self.log.read(set_clashes)
+    }
+
+    /// Sets deleted on one phone while another was still changing them, as they were:
+    /// the user decides whether they stay deleted.
+    pub fn deleted_while_edited(&self) -> Vec<Set> {
+        self.log.read(sets_deleted_while_edited)
+    }
+
+    /// Settles a clash on the version `change_id` made.
+    pub fn settle(&self, change_id: String, at_ms: f64) -> Result<(), DingError> {
+        self.log.settle(&change_id, at_ms)
+    }
+
+    /// Brings back a set that was deleted while it was being changed elsewhere.
+    pub fn restore(&self, set_id: String, at_ms: f64) -> Result<(), DingError> {
+        self.log.restore(&set_id, at_ms)
     }
 
     /// The sets, by name.

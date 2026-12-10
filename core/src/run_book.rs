@@ -6,8 +6,8 @@ use std::sync::Arc;
 use crate::error::DingError;
 use crate::log::{edits_of, Log};
 use crate::runs::{
-    add_time_edit, next_ring_ms, running, runs, start_edits, stop_edit, Run, RunEdit, RunError,
-    RunningTimer, Start,
+    add_time_edit, next_ring_ms, running, runs, start_edits, started_on, stop_edit, Run, RunEdit,
+    RunError, RunningTimer, Start,
 };
 use crate::store::ChangeStore;
 use crate::stored::RUNS;
@@ -33,6 +33,11 @@ impl RunBook {
     /// How many stored saves of run history this app couldn't read.
     pub fn unreadable_saves(&self) -> u32 {
         self.log.unreadable()
+    }
+
+    /// Takes in saves that arrived in storage from elsewhere (through sync).
+    pub fn reload(&self) -> Result<(), DingError> {
+        self.log.reload()
     }
 
     /// Starts a one-off timer right away, optionally named. Times are the device clock in
@@ -72,12 +77,18 @@ impl RunBook {
     /// The timers going at `now_ms`, soonest to ring first; those whose time is up are
     /// ringing until dismissed.
     pub fn running(&self, now_ms: f64) -> Vec<RunningTimer> {
-        self.log.read(|changes| running(changes, now_ms))
+        self.log.read(|changes| {
+            let here = started_on(changes, self.log.device());
+            running(changes, now_ms)
+                .into_iter()
+                .filter(|timer| here.contains(&timer.run_id))
+                .collect()
+        })
     }
 
     /// When the next running timer rings, after `now_ms`; none if none will.
     pub fn next_ring_ms(&self, now_ms: f64) -> Option<f64> {
-        self.log.read(|changes| next_ring_ms(changes, now_ms))
+        next_ring_ms(&self.running(now_ms), now_ms)
     }
 
     /// Adds time to a running timer (a ringing one rings again that long from now).
@@ -169,6 +180,18 @@ mod tests {
 
         let reopened = RunBook::open(store, "phone".to_string()).unwrap();
         assert_eq!(reopened.running(MINUTE), vec![started]);
+    }
+
+    #[test]
+    fn a_timer_running_on_another_phone_is_history_here_and_never_rings_here() {
+        let store = Arc::new(MemoryStore::default());
+        let other = RunBook::open(store.clone(), "other".to_string()).unwrap();
+        other.start_timer(eggs(), 0.0, 0).unwrap();
+
+        let here = RunBook::open(store, "phone".to_string()).unwrap();
+        assert!(here.running(MINUTE).is_empty());
+        assert_eq!(here.next_ring_ms(0.0), None);
+        assert_eq!(here.history().len(), 1);
     }
 
     #[test]

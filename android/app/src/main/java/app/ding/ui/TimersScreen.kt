@@ -49,16 +49,20 @@ import app.ding.core.RunningTimer
 import app.ding.core.SaveSuggestion
 import app.ding.core.Set
 import app.ding.core.Timer
+import app.ding.core.TimerClash
 import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TimersScreen(viewModel: TimersViewModel, onOpenSets: () -> Unit, onOpenAlarms: () -> Unit) {
+fun TimersScreen(viewModel: TimersViewModel, onOpenSets: () -> Unit, onOpenAlarms: () -> Unit, onOpenSync: () -> Unit) {
     val timers by viewModel.timers.collectAsStateWithLifecycle()
     val running by viewModel.running.collectAsStateWithLifecycle()
     val recents by viewModel.recents.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
     val sets by viewModel.sets.collectAsStateWithLifecycle()
+    val clashes by viewModel.clashes.collectAsStateWithLifecycle()
+    val deletedWhileEdited by viewModel.deletedWhileEdited.collectAsStateWithLifecycle()
+    var picking by remember { mutableStateOf<TimerClash?>(null) }
     var naming by remember { mutableStateOf<Recent?>(null) }
     var editing by remember { mutableStateOf<Timer?>(null) }
     LifecycleResumeEffect(Unit) {
@@ -72,6 +76,7 @@ fun TimersScreen(viewModel: TimersViewModel, onOpenSets: () -> Unit, onOpenAlarm
                 actions = {
                     TextButton(onClick = onOpenAlarms) { Text(stringResource(R.string.alarms)) }
                     TextButton(onClick = onOpenSets) { Text(stringResource(R.string.sets)) }
+                    TextButton(onClick = onOpenSync) { Text(stringResource(R.string.sync)) }
                 }
             )
         }
@@ -86,6 +91,13 @@ fun TimersScreen(viewModel: TimersViewModel, onOpenSets: () -> Unit, onOpenAlarm
                 item { Text(pluralStringResource(R.plurals.unreadable_saves, it, it)) }
             }
             error?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }
+            items(deletedWhileEdited, key = { "deleted/${it.id}" }) { timer ->
+                DeletedWhileEdited(
+                    timer.name,
+                    onKeepDeleted = { viewModel.keepDeleted(timer) },
+                    onRestore = { viewModel.restore(timer) }
+                )
+            }
             items(running, key = { it.runId }) { timer ->
                 Running(timer, onAddMinute = { viewModel.addMinute(timer) }, onStop = { viewModel.stop(timer) })
             }
@@ -111,7 +123,13 @@ fun TimersScreen(viewModel: TimersViewModel, onOpenSets: () -> Unit, onOpenAlarm
                     SectionTitle(set?.name ?: stringResource(R.string.saved_header))
                 }
                 items(bySet.getValue(set), key = { it.id }) { timer ->
-                    SavedTimer(timer, onStart = { viewModel.start(timer) }, onEdit = { editing = timer })
+                    SavedTimer(
+                        timer,
+                        clash = clashes.firstOrNull { it.timerId == timer.id },
+                        onStart = { viewModel.start(timer) },
+                        onEdit = { editing = timer },
+                        onPickVersion = { picking = it }
+                    )
                 }
             }
         }
@@ -129,6 +147,21 @@ fun TimersScreen(viewModel: TimersViewModel, onOpenSets: () -> Unit, onOpenAlarm
                 editing = null
             },
             onDismiss = { editing = null }
+        )
+    }
+    picking?.let { clash ->
+        VersionsDialog(
+            clash.versions,
+            record = { it.timer },
+            describe = { timer ->
+                listOfNotNull(timer.name, formatDuration(timer.durationSecs), sets.find { it.id == timer.setId }?.name)
+                    .joinToString(stringResource(R.string.list_separator))
+            },
+            onPick = {
+                viewModel.settle(it)
+                picking = null
+            },
+            onDismiss = { picking = null }
         )
     }
     naming?.let { recent ->
@@ -257,10 +290,21 @@ private fun countdown(endsAtMs: Double): String {
 }
 
 @Composable
-private fun SavedTimer(timer: Timer, onStart: () -> Unit, onEdit: () -> Unit) {
+private fun SavedTimer(
+    timer: Timer,
+    clash: TimerClash?,
+    onStart: () -> Unit,
+    onEdit: () -> Unit,
+    onPickVersion: (TimerClash) -> Unit
+) {
     ListItem(
         modifier = Modifier.clickable(onClick = onStart),
-        supportingContent = { Text(formatDuration(timer.durationSecs)) },
+        supportingContent = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(formatDuration(timer.durationSecs))
+                clash?.let { VersionsMarker { onPickVersion(it) } }
+            }
+        },
         trailingContent = { TextButton(onClick = onEdit) { Text(stringResource(R.string.edit)) } }
     ) { Text(timer.name, style = MaterialTheme.typography.titleLarge) }
 }

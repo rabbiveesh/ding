@@ -47,6 +47,11 @@ impl RecentBook {
         self.answers.unreadable()
     }
 
+    /// Takes in saves that arrived in storage from elsewhere (through sync).
+    pub fn reload(&self) -> Result<(), DingError> {
+        self.answers.reload()
+    }
+
     /// The recents at `now_ms`, last run first.
     pub fn recents(&self, now_ms: f64) -> Vec<Recent> {
         let answers = self.answers.read(answers);

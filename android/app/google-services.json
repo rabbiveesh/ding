@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "906922809584",
+    "project_id": "ding-2cdc2",
+    "storage_bucket": "ding-2cdc2.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:906922809584:android:fbde0007068df31dd3ca35",
+        "android_client_info": {
+          "package_name": "app.ding"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "906922809584-u3rmo54evn2knvhpkc6ga9cjegkjpr8t.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "app.ding",
+            "certificate_hash": "4be470b8176dacbd1280fe8a28ca3413e16486c6"
+          }
+        },
+        {
+          "client_id": "906922809584-c6r7oehbfi7162mkqbtl25mhn068sepc.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCz2eDd-LsaVaXWsPYq2ihKR7Tvo__Azqg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "906922809584-c6r7oehbfi7162mkqbtl25mhn068sepc.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
