@@ -1,0 +1,80 @@
+# Ding: requirements
+
+Android only. Timers and alarms. No stopwatch, no Wear OS.
+
+## 1. Timers, alarms and sets
+
+- A **timer** has a name, a duration, an optional ringtone, and an optional repeat.
+- An **alarm** rings at a time of day, optionally repeating on chosen weekdays. Alarms belong to sets just like timers.
+- A **set** is a named group of timers and alarms with its own default ringtone and vibration pattern (e.g. "Baking", "Workout", "Mornings"). A timer or alarm inherits its set's ringtone but can override it.
+- Several timers run at once. Each rings with its own sound and shows its own name.
+- Time can be added to or taken off a running timer (e.g. +1 min).
+- **Alarms ring only where someone opts in.** Opting in is per device and stays on that device: the device that creates an alarm is opted in; other devices (including the other person's phone, for an alarm in a shared set) see the alarm with a "ring on this phone" switch.
+
+## 2. Quick start and one-offs
+
+- Typing a number starts a one-off timer immediately. No naming, no saving. This is the default path.
+- One-offs appear in a Recent list.
+- After a one-off finishes, show a chip: "Save this timer?" (suggest, never auto-save).
+- Recents expire automatically after about 7 days.
+- If the same name + duration is run 3 or more times, the save suggestion becomes more prominent and the entry is exempt from expiry until the suggestion is answered.
+- Saved timers are never auto-pruned. Pinned timers show on the widget.
+
+## 3. Ringing
+
+- Full-screen, loud, persistent until dismissed.
+- Vibration, with a per-set pattern or none.
+- Ringtones: device ringtones, bundled sounds, and imported sounds (§7).
+
+## 4. Widget
+
+- Grid of pinned timers, one tap to start.
+- Quick-start row of common durations, learned from history.
+- Running timers show countdown, stop, and +1 min.
+- Fallback when nothing is pinned: most recently used saved timers.
+
+## 5. Run history
+
+- Every run records: start time, planned duration, outcome (finished / cancelled early / extended), time added.
+- Time of day and weekday are first-class fields. They feed later suggestions (e.g. offering "eggs, 7 min" at breakfast).
+- History syncs, so suggestions use both people's runs on shared timers.
+
+## 6. Sync and sharing
+
+- Saved timers, alarms, sets, recents and run history sync across the user's devices.
+- Edits are stored on the phone immediately. Pushing to the cloud is debounced: it happens when the app goes to the background or after a quiet period (about 30 s, configurable), as one batch, by a background job that waits for a network. Pulling happens on app start and on return to the foreground.
+- A household is shared with a second person, invited by email. Sets are private by default and can be shared.
+- Sets can move between private and shared in either direction. Moving to shared: the other person sees it appear. Moving to private: it disappears from their view; their run history is kept.
+- No push notifications. A subtle badge marks new or changed content from the other person and auto-dismisses once seen.
+- Running timers are local only (not shared live).
+
+## 7. Custom sounds
+
+- Pick a sound, import it into the app, and it syncs with its set.
+- Sounds are compressed (Opus) and stored in Firestore, sliced into documents under the 1 MB document limit, addressed by the hash of their content, so the same sound is never uploaded twice.
+- A **clip** is a section of a sound (start and end). One song can be sliced into different clips for different alarms in a set without storing it again.
+- If a sound hasn't downloaded yet on a device, ring with a default tone. Never go silent.
+
+## 8. Shared edits and conflicts
+
+Every edit is a change in an append-only log (change-graph), so offline edits merge on sync:
+
+- Edits to different fields of the same timer, alarm or set simply combine.
+- When both people change the same field without having seen each other's change, it's a conflict: the newest value shows straight away, with a small "two versions" marker so the user can pick.
+- Deleting something the other person was still editing is flagged, and the user decides whether it stays deleted.
+
+## 9. Backend and cost
+
+- A dedicated Firebase project on the free **Spark plan**. Never Blaze: with no billing account, abuse can at worst use up the free daily quota and pause sync until it resets; it can never cost money. Timers and alarms keep working without sync.
+- No Cloud Storage (it needs Blaze); sounds live in Firestore (§7).
+- Anyone can sign in with Google (no allowlist). Access rules give each user only their own data and the households they belong to.
+- Protecting the shared free quota: App Check; a per-user byte cap on uploads, enforced in the access rules by a usage counter that each upload must raise in the same write (the cap is configuration); a per-user write rate limit in the rules.
+- A paid tier (e.g. bigger upload caps) only if real outside users appear: it would need Play billing and a server, which means Blaze.
+
+## 10. Distribution
+
+- For now, a local build installed over adb (USB or wireless debugging). No store release.
+
+## Non-goals
+
+Stopwatch, Wear OS, live shared running timers.

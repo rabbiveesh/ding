@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">Ding</string>
+    <string name="timer_name">Name</string>
+    <string name="timer_minutes">Min</string>
+    <string name="save_timer">Save timer</string>
+    <string name="delete_timer">Delete</string>
+    <plurals name="unreadable_saves">
+        <item quantity="one">One saved item couldn\'t be read. Updating the app may fix this.</item>
+        <item quantity="other">%d saved items couldn\'t be read. Updating the app may fix this.</item>
+    </plurals>
+</resources>
