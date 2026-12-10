@@ -12,6 +12,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -41,7 +43,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.ding.R
+import app.ding.core.Recent
 import app.ding.core.RunningTimer
+import app.ding.core.SaveSuggestion
 import app.ding.core.Timer
 import kotlinx.coroutines.delay
 
@@ -50,7 +54,9 @@ import kotlinx.coroutines.delay
 fun TimersScreen(viewModel: TimersViewModel) {
     val timers by viewModel.timers.collectAsStateWithLifecycle()
     val running by viewModel.running.collectAsStateWithLifecycle()
+    val recents by viewModel.recents.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
+    var naming by remember { mutableStateOf<Recent?>(null) }
     Scaffold(topBar = { TopAppBar(title = { Text(stringResource(R.string.app_name)) }) }) { padding ->
         LazyColumn(
             Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp),
@@ -65,11 +71,47 @@ fun TimersScreen(viewModel: TimersViewModel) {
             items(running, key = { it.runId }) { timer ->
                 Running(timer, onAddMinute = { viewModel.addMinute(timer) }, onStop = { viewModel.stop(timer) })
             }
+            if (recents.isNotEmpty()) {
+                item { SectionTitle(R.string.recent_header) }
+            }
+            items(recents, key = { "${it.name}/${it.durationSecs}" }) { recent ->
+                RecentTimer(
+                    recent,
+                    onStart = { viewModel.start(recent) },
+                    onSave = {
+                        val name = recent.name
+                        if (name != null) viewModel.save(recent, name) else naming = recent
+                    },
+                    onDecline = { viewModel.decline(recent) }
+                )
+            }
+            if (timers.isNotEmpty()) {
+                item { SectionTitle(R.string.saved_header) }
+            }
             items(timers, key = { it.id }) { timer ->
                 SavedTimer(timer, onStart = { viewModel.start(timer) }, onDelete = { viewModel.delete(timer) })
             }
         }
     }
+    naming?.let { recent ->
+        NameDialog(
+            onSave = { name ->
+                viewModel.save(recent, name)
+                naming = null
+            },
+            onDismiss = { naming = null }
+        )
+    }
+}
+
+@Composable
+private fun SectionTitle(title: Int) {
+    Text(
+        stringResource(title),
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(top = 8.dp)
+    )
 }
 
 /** Shown instead of the timers when this phone's saved data can't be opened at all. */
@@ -180,4 +222,69 @@ private fun SavedTimer(timer: Timer, onStart: () -> Unit, onDelete: () -> Unit) 
         supportingContent = { Text(formatDuration(timer.durationSecs)) },
         trailingContent = { TextButton(onClick = onDelete) { Text(stringResource(R.string.delete_timer)) } }
     ) { Text(timer.name, style = MaterialTheme.typography.titleLarge) }
+}
+
+/** A one-off run lately: tap to run it again. After it finishes, "Save this timer?". */
+@Composable
+private fun RecentTimer(recent: Recent, onStart: () -> Unit, onSave: () -> Unit, onDecline: () -> Unit) {
+    val length = formatDuration(recent.durationSecs)
+    Column {
+        ListItem(
+            modifier = Modifier.clickable(onClick = onStart),
+            headlineContent = { Text(recent.name ?: length, style = MaterialTheme.typography.titleMedium) },
+            supportingContent = {
+                val runs = recent.runs.toInt()
+                val times = pluralStringResource(R.plurals.times_run, runs, runs)
+                Text(if (recent.name != null) stringResource(R.string.length_and_times_run, length, times) else times)
+            }
+        )
+        when (recent.saveSuggestion) {
+            SaveSuggestion.NONE -> Unit
+            SaveSuggestion.OFFERED -> Row(
+                Modifier.padding(start = 16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AssistChip(onClick = onSave, label = { Text(stringResource(R.string.save_this_timer)) })
+                TextButton(onClick = onDecline) { Text(stringResource(R.string.not_now)) }
+            }
+            SaveSuggestion.PROMINENT -> Card(
+                Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)
+            ) {
+                Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        stringResource(R.string.save_this_timer_often),
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.weight(1f).padding(start = 8.dp)
+                    )
+                    TextButton(onClick = onDecline) { Text(stringResource(R.string.not_now)) }
+                    Button(onClick = onSave) { Text(stringResource(R.string.save_timer)) }
+                }
+            }
+        }
+    }
+}
+
+/** Asks for a name when saving a recent that ran without one. */
+@Composable
+private fun NameDialog(onSave: (String) -> Unit, onDismiss: () -> Unit) {
+    var name by rememberSaveable { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.name_this_timer)) },
+        text = {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text(stringResource(R.string.timer_name)) },
+                singleLine = true
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(name.trim()) }, enabled = name.isNotBlank()) {
+                Text(stringResource(R.string.save_timer))
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } }
+    )
 }

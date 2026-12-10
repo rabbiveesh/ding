@@ -21,7 +21,11 @@ class MainActivity : ComponentActivity() {
         setContent {
             DingTheme {
                 when (books) {
-                    is OpenedBooks.Ready -> TimersScreen(viewModel { TimersViewModel(books.timers, books.running) })
+                    is OpenedBooks.Ready -> TimersScreen(
+                        viewModel {
+                            TimersViewModel(books.timers, books.running, books.recents)
+                        }
+                    )
                     is OpenedBooks.Failed -> CantOpenScreen(books.error.userMessage)
                 }
             }

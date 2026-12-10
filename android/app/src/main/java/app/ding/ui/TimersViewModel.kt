@@ -3,6 +3,8 @@ package app.ding.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.ding.core.DingException
+import app.ding.core.Recent
+import app.ding.core.RecentBook
 import app.ding.core.RunningTimer
 import app.ding.core.Timer
 import app.ding.core.TimerBook
@@ -11,10 +13,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 
 /** The main screen's state: what the core says, plus what to tell the user. */
-class TimersViewModel(private val book: TimerBook, private val runs: RunningTimers) : ViewModel() {
+class TimersViewModel(
+    private val book: TimerBook,
+    private val runs: RunningTimers,
+    private val recentBook: RecentBook
+) : ViewModel() {
     private val _timers = MutableStateFlow(book.timers())
     val timers: StateFlow<List<Timer>> = _timers.asStateFlow()
 
@@ -22,13 +29,20 @@ class TimersViewModel(private val book: TimerBook, private val runs: RunningTime
     val running: StateFlow<List<RunningTimer>> =
         runs.updates().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), runs.running())
 
+    private val answers = MutableStateFlow(0)
+
+    /** One-off timers run lately, last first, with whether to suggest saving each. */
+    val recents: StateFlow<List<Recent>> =
+        combine(running, timers, answers) { _, _, _ -> recentBook.recents(now()) }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), recentBook.recents(now()))
+
     private val _error = MutableStateFlow<String?>(null)
 
     /** The last failure, as the user should read it. */
     val error: StateFlow<String?> = _error.asStateFlow()
 
     /** How many saved entries this version of the app couldn't read. */
-    val unreadableSaves: UInt = book.unreadableSaves() + runs.unreadableSaves
+    val unreadableSaves: UInt = book.unreadableSaves() + runs.unreadableSaves + recentBook.unreadableSaves()
 
     fun save(name: String, minutes: UInt) = edit { book.addTimer(name, minutes * 60u, now()) }
 
@@ -38,6 +52,21 @@ class TimersViewModel(private val book: TimerBook, private val runs: RunningTime
     fun startOneOff(name: String, minutes: UInt) = edit { runs.startOneOff(name, minutes * 60u) }
 
     fun start(timer: Timer) = edit { runs.start(timer) }
+
+    /** Runs a recent again, under the same name and for the same length. */
+    fun start(recent: Recent) = edit { runs.startOneOff(recent.name, recent.durationSecs) }
+
+    /** Saves a recent as a timer named [name]. */
+    fun save(recent: Recent, name: String) = edit {
+        recentBook.save(recent, name, now())
+        answers.value++
+    }
+
+    /** "Not now" to saving a recent. */
+    fun decline(recent: Recent) = edit {
+        recentBook.decline(recent, now())
+        answers.value++
+    }
 
     fun addMinute(timer: RunningTimer) = edit { runs.addTime(timer.runId, 60u) }
 

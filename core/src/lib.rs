@@ -4,6 +4,8 @@
 
 mod error;
 mod log;
+mod recent_book;
+mod recents;
 mod run_book;
 mod runs;
 mod store;
@@ -12,6 +14,8 @@ mod timer_book;
 mod timers;
 
 pub use error::{DingError, UserFacing, UserMessage};
+pub use recent_book::RecentBook;
+pub use recents::{Recent, SaveAnswer, SaveSuggestion};
 pub use run_book::RunBook;
 pub use runs::{Run, RunOutcome, RunningTimer, Weekday};
 pub use store::{ChangeStore, StoreError};

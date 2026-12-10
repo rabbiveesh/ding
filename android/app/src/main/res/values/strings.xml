@@ -12,11 +12,24 @@
     <string name="channel_running">Running timers</string>
     <string name="channel_ringing">Ringing timers</string>
     <string name="allow">Allow</string>
+    <string name="recent_header">Recent</string>
+    <string name="saved_header">Saved timers</string>
+    <string name="save_this_timer">Save this timer?</string>
+    <string name="save_this_timer_often">You run this often. Save it as a timer?</string>
+    <string name="not_now">Not now</string>
+    <string name="name_this_timer">Name this timer</string>
+    <string name="timer_name">Name</string>
+    <string name="cancel">Cancel</string>
+    <string name="length_and_times_run">%1$s · %2$s</string>
     <string name="allow_notifications_why">Allow notifications so you can see running timers and hear them ring.</string>
     <string name="allow_full_screen_why">Allow full-screen alerts so a timer rings over the lock screen.</string>
     <plurals name="timers_running">
         <item quantity="one">One timer running</item>
         <item quantity="other">%d timers running</item>
+    </plurals>
+    <plurals name="times_run">
+        <item quantity="one">Run once</item>
+        <item quantity="other">Run %d times</item>
     </plurals>
     <plurals name="unreadable_saves">
         <item quantity="one">One saved item couldn\'t be read. Updating the app may fix this.</item>
