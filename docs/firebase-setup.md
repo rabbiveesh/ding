@@ -19,20 +19,53 @@ it up again from scratch.
 ## Signing certificates
 
 Google sign-in only works for builds signed with a certificate registered in the project.
-Builds are installed from a laptop over adb, signed with that laptop's debug keystore, so each
-laptop that builds Ding registers its debug certificate once:
+Ding has its own signing key, so every build from a laptop has the same identity: a phone can
+take a build from any of them, and only one certificate needs registering.
 
-```sh
-keytool -list -v -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey | grep -E 'SHA1|SHA256'
-npx firebase-tools apps:list ANDROID --project ding-2cdc2          # the app id
-npx firebase-tools apps:android:sha:create <appId> <sha1>  --project ding-2cdc2
-npx firebase-tools apps:android:sha:create <appId> <sha256> --project ding-2cdc2
-npx firebase-tools apps:sdkconfig ANDROID <appId> --project ding-2cdc2 -o android/app/google-services.json
-```
+- The key lives outside the repository, e.g. `~/.config/ding/ding-signing.jks`, made once:
 
-Registering a SHA-1 adds an OAuth client to `google-services.json`, so fetch it again after
-registering and commit it. APKs built by CI are signed with a throwaway key, so sign-in
-doesn't work in them; they're for checking the build.
+  ```sh
+  mkdir -p ~/.config/ding && chmod 700 ~/.config/ding
+  keytool -genkeypair -v -keystore ~/.config/ding/ding-signing.jks -alias ding \
+    -keyalg RSA -keysize 4096 -validity 36500 -dname "CN=Ding"
+  ```
+
+  Keep a copy somewhere safe (a password manager): a phone with Ding installed only takes
+  updates signed with the same key.
+- Each laptop that builds Ding points Gradle at it in `~/.gradle/gradle.properties`
+  (`chmod 600`, never in the repository):
+
+  ```properties
+  ding.signing.storeFile=/home/<user>/.config/ding/ding-signing.jks
+  ding.signing.storePassword=...
+  ding.signing.keyAlias=ding
+  ding.signing.keyPassword=...
+  ```
+
+  With all four set, debug and release builds are signed with it (`android/app/build.gradle.kts`).
+  Without them (CI), builds fall back to the default debug key, and sign-in doesn't work in them.
+- Its fingerprints are registered with the Firebase Android app:
+
+  ```sh
+  keytool -list -v -keystore ~/.config/ding/ding-signing.jks -alias ding | grep -E 'SHA1|SHA256'
+  npx firebase-tools apps:list ANDROID --project ding-2cdc2          # the app id
+  npx firebase-tools apps:android:sha:create <appId> <sha1>  --project ding-2cdc2
+  npx firebase-tools apps:android:sha:create <appId> <sha256> --project ding-2cdc2
+  npx firebase-tools apps:sdkconfig ANDROID <appId> --project ding-2cdc2 -o android/app/google-services.json
+  ```
+
+  Registering a SHA-1 adds an OAuth client to `google-services.json`, so fetch it again
+  after registering and commit it.
+- A phone with a build signed by another key (a laptop's default debug key) refuses the new
+  one as an update. Keep its data first (debug builds only), then uninstall and install:
+
+  ```sh
+  adb exec-out run-as app.ding tar -C /data/user_de/0/app.ding -cf - files shared_prefs > ding-phone.tar
+  adb uninstall app.ding && (cd android && ./gradlew installDebug)
+  adb exec-in run-as app.ding tar -C /data/user_de/0/app.ding -xf - < ding-phone.tar
+  ```
+
+The fingerprints of the first laptop's default debug key are registered too, for now.
 
 ## Access rules
 
