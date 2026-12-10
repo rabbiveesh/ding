@@ -293,6 +293,8 @@ mod tests {
             id: "t1".to_string(),
             name: "Tea".to_string(),
             duration_secs: 180,
+            set_id: None,
+            sound: None,
         };
         let list = recents(
             &history,

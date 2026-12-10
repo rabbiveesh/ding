@@ -9,7 +9,11 @@ import android.os.IBinder
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import app.ding.DingApp
+import app.ding.OpenedBooks
+import app.ding.core.Ring
 import app.ding.core.RunningTimer
+import app.ding.core.defaultRing
 import app.ding.runningTimers
 
 /**
@@ -45,7 +49,8 @@ class RunningTimersService : Service() {
             return START_NOT_STICKY
         }
         show(running)
-        if (running.any { it.ringing }) ringer.start() else ringer.stop()
+        val ringing = running.firstOrNull { it.ringing }
+        if (ringing != null) ringer.start(ringFor(ringing)) else ringer.stop()
         return START_STICKY
     }
 
@@ -67,6 +72,11 @@ class RunningTimersService : Service() {
             ids.remove(key)
         }
     }
+
+    /** What [timer] rings with, from its set; the phone's alarm sound if the sets can't be read. */
+    private fun ringFor(timer: RunningTimer): Ring =
+        ((application as DingApp).books as? OpenedBooks.Ready)?.sets?.ringFor(timer.timerId)
+            ?: defaultRing()
 
     override fun onDestroy() {
         ringer.stop()

@@ -19,6 +19,9 @@ pub const TIMERS: &str = "changes:";
 /// The key prefix of run history.
 pub const RUNS: &str = "runs:";
 
+/// The key prefix of sets.
+pub const SETS: &str = "sets:";
+
 /// The key prefix of answers to "Save this timer?".
 pub const RECENTS: &str = "recents:";
 

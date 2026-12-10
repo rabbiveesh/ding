@@ -3,12 +3,19 @@
 use change_graph::{merge, Change, Edit, Record};
 use serde::{Deserialize, Serialize};
 
+use crate::error::UserFacing;
+use crate::ring::Sound;
+
 /// A saved timer, as the app shows it.
 #[derive(uniffi::Record, Clone, Debug, PartialEq)]
 pub struct Timer {
     pub id: String,
     pub name: String,
     pub duration_secs: u32,
+    /// The set it belongs to, if any.
+    pub set_id: Option<String>,
+    /// Its own sound, instead of its set's.
+    pub sound: Option<Sound>,
 }
 
 /// One field of a timer, set to a new value.
@@ -17,6 +24,8 @@ pub struct Timer {
 pub enum TimerEdit {
     Name(String),
     DurationSecs(u32),
+    SetId(Option<String>),
+    Sound(Option<Sound>),
 }
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -24,6 +33,8 @@ pub enum TimerEdit {
 pub enum TimerField {
     Name,
     DurationSecs,
+    SetId,
+    Sound,
 }
 
 /// A change to a timer, as storage keeps it.
@@ -34,6 +45,8 @@ pub type TimerChange = Change<TimerEdit>;
 pub struct TimerDraft {
     name: Option<String>,
     duration_secs: Option<u32>,
+    set_id: Option<String>,
+    sound: Option<Sound>,
 }
 
 impl Record for TimerDraft {
@@ -44,6 +57,8 @@ impl Record for TimerDraft {
         match edit {
             TimerEdit::Name(_) => TimerField::Name,
             TimerEdit::DurationSecs(_) => TimerField::DurationSecs,
+            TimerEdit::SetId(_) => TimerField::SetId,
+            TimerEdit::Sound(_) => TimerField::Sound,
         }
     }
 
@@ -51,6 +66,8 @@ impl Record for TimerDraft {
         match edit {
             TimerEdit::Name(name) => self.name = Some(name.clone()),
             TimerEdit::DurationSecs(secs) => self.duration_secs = Some(*secs),
+            TimerEdit::SetId(set_id) => self.set_id = set_id.clone(),
+            TimerEdit::Sound(sound) => self.sound = sound.clone(),
         }
     }
 }
@@ -61,6 +78,8 @@ impl TimerDraft {
             id,
             name: self.name?,
             duration_secs: self.duration_secs?,
+            set_id: self.set_id,
+            sound: self.sound,
         })
     }
 }
@@ -76,12 +95,66 @@ pub fn timers(changes: &[TimerChange]) -> Vec<Timer> {
     timers
 }
 
-/// The edits that create a timer with this name and duration.
+/// The edits that create a timer with this name and duration (for tests that build logs).
+#[cfg(test)]
 pub fn new_timer_edits(name: &str, duration_secs: u32) -> Vec<Edit<TimerEdit>> {
     vec![
         Edit::Set(TimerEdit::Name(name.to_string())),
         Edit::Set(TimerEdit::DurationSecs(duration_secs)),
     ]
+}
+
+/// Why a timer can't be saved as it is.
+#[derive(Debug, thiserror::Error, PartialEq)]
+pub enum TimerError {
+    #[error("a timer needs a name")]
+    NoName,
+    #[error("a timer needs a length")]
+    NoTime,
+    #[error("timer {0} is gone")]
+    Gone(String),
+}
+
+impl UserFacing for TimerError {
+    fn user_message(&self) -> String {
+        match self {
+            TimerError::NoName => "Give the timer a name.",
+            TimerError::NoTime => "Type how long the timer should run.",
+            TimerError::Gone(_) => "That timer has been deleted.",
+        }
+        .to_string()
+    }
+}
+
+/// The timer as it would be saved: a trimmed name, checked to be usable.
+pub fn checked(mut timer: Timer) -> Result<Timer, TimerError> {
+    timer.name = timer.name.trim().to_string();
+    if timer.name.is_empty() {
+        return Err(TimerError::NoName);
+    }
+    if timer.duration_secs == 0 {
+        return Err(TimerError::NoTime);
+    }
+    Ok(timer)
+}
+
+/// The edits that change `before` into `after`: only the fields that differ, so edits to
+/// different fields on two phones combine instead of clashing.
+pub fn timer_edits(before: Option<&Timer>, after: &Timer) -> Vec<Edit<TimerEdit>> {
+    let mut edits = Vec::new();
+    if before.map(|t| &t.name) != Some(&after.name) {
+        edits.push(Edit::Set(TimerEdit::Name(after.name.clone())));
+    }
+    if before.map(|t| t.duration_secs) != Some(after.duration_secs) {
+        edits.push(Edit::Set(TimerEdit::DurationSecs(after.duration_secs)));
+    }
+    if before.map_or(after.set_id.is_some(), |t| t.set_id != after.set_id) {
+        edits.push(Edit::Set(TimerEdit::SetId(after.set_id.clone())));
+    }
+    if before.map_or(after.sound.is_some(), |t| t.sound != after.sound) {
+        edits.push(Edit::Set(TimerEdit::Sound(after.sound.clone())));
+    }
+    edits
 }
 
 #[cfg(test)]
@@ -105,6 +178,8 @@ mod tests {
                 id: "t1".to_string(),
                 name: "Eggs".to_string(),
                 duration_secs: 420,
+                set_id: None,
+                sound: None,
             }]
         );
     }
@@ -139,5 +214,50 @@ mod tests {
         changes.extend(more);
         let names: Vec<String> = timers(&changes).into_iter().map(|t| t.name).collect();
         assert_eq!(names, vec!["Pasta", "Tea"]);
+    }
+
+    #[test]
+    fn timers_saved_before_sets_existed_still_read_and_belong_to_no_set() {
+        let stored = r#"{"format":2,"changes":[
+            {"id":"p.1.000000","recordId":"t1","parents":[],"at":1.0,"device":"p","edit":{"op":"set","value":{"field":"name","value":"Eggs"}}},
+            {"id":"p.1.000001","recordId":"t1","parents":[],"at":1.0,"device":"p","edit":{"op":"set","value":{"field":"durationSecs","value":420}}}]}"#;
+        let changes: Vec<TimerChange> = crate::stored::decode(stored.as_bytes()).unwrap();
+        let list = timers(&changes);
+        assert_eq!(list[0].name, "Eggs");
+        assert_eq!(list[0].set_id, None);
+        assert_eq!(list[0].sound, None);
+    }
+
+    #[test]
+    fn moving_a_timer_to_a_set_records_only_that() {
+        let before = timers(&record(
+            &[],
+            "t1",
+            new_timer_edits("Eggs", 420),
+            &stamp(1.0),
+        ))
+        .remove(0);
+        let after = Timer {
+            set_id: Some("s1".to_string()),
+            ..before.clone()
+        };
+        assert_eq!(
+            timer_edits(Some(&before), &after),
+            vec![Edit::Set(TimerEdit::SetId(Some("s1".to_string())))]
+        );
+    }
+
+    #[test]
+    fn a_timer_without_a_name_or_length_is_refused() {
+        let timer = |name: &str, secs| Timer {
+            id: "t1".to_string(),
+            name: name.to_string(),
+            duration_secs: secs,
+            set_id: None,
+            sound: None,
+        };
+        assert_eq!(checked(timer("  ", 60)), Err(TimerError::NoName));
+        assert_eq!(checked(timer("Tea", 0)), Err(TimerError::NoTime));
+        assert_eq!(checked(timer(" Tea ", 60)).unwrap().name, "Tea");
     }
 }

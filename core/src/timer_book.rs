@@ -9,7 +9,7 @@ use crate::error::DingError;
 use crate::log::{edits_of, Log};
 use crate::store::ChangeStore;
 use crate::stored::TIMERS;
-use crate::timers::{new_timer_edits, timers, Timer, TimerEdit};
+use crate::timers::{checked, timer_edits, timers, Timer, TimerEdit, TimerError};
 
 /// This device's saved timers.
 #[derive(uniffi::Object)]
@@ -38,22 +38,39 @@ impl TimerBook {
         self.log.read(timers)
     }
 
-    /// Saves a new timer. `at_ms` is the device clock, in milliseconds since the epoch.
+    /// Saves a new timer, in no set. `at_ms` is the device clock, in milliseconds since
+    /// the epoch.
     pub fn add_timer(
         &self,
         name: String,
         duration_secs: u32,
         at_ms: f64,
     ) -> Result<Timer, DingError> {
-        let id = uuid::Uuid::new_v4().to_string();
-        self.log.save(at_ms, |_| {
-            Ok((edits_of(&id, new_timer_edits(&name, duration_secs)), ()))
-        })?;
-        Ok(Timer {
-            id,
+        let timer = checked(Timer {
+            id: uuid::Uuid::new_v4().to_string(),
             name,
             duration_secs,
-        })
+            set_id: None,
+            sound: None,
+        })?;
+        self.log.save(at_ms, |_| {
+            Ok((edits_of(&timer.id, timer_edits(None, &timer)), ()))
+        })?;
+        Ok(timer)
+    }
+
+    /// Saves changes to a timer (its name, length, set or own sound), recording only the
+    /// fields that changed.
+    pub fn edit_timer(&self, timer: Timer, at_ms: f64) -> Result<Timer, DingError> {
+        let timer = checked(timer)?;
+        self.log.save(at_ms, |changes| {
+            let before = timers(changes)
+                .into_iter()
+                .find(|t| t.id == timer.id)
+                .ok_or_else(|| TimerError::Gone(timer.id.clone()))?;
+            Ok((edits_of(&timer.id, timer_edits(Some(&before), &timer)), ()))
+        })?;
+        Ok(timer)
     }
 
     /// Deletes a saved timer.
@@ -112,6 +129,37 @@ mod tests {
         let reopened = TimerBook::open(store, "phone".to_string()).unwrap();
         assert_eq!(reopened.timers(), vec![eggs]);
         assert_eq!(reopened.unreadable_saves(), 2);
+    }
+
+    #[test]
+    fn a_timer_moved_into_a_set_with_its_own_sound_keeps_both_after_reopening_the_app() {
+        let store = Arc::new(MemoryStore::default());
+        let book = TimerBook::open(store.clone(), "phone".to_string()).unwrap();
+        let eggs = book.add_timer("Eggs".to_string(), 420, 1.0).unwrap();
+        let edited = book
+            .edit_timer(
+                Timer {
+                    set_id: Some("s1".to_string()),
+                    sound: Some(crate::ring::Sound::Bundled {
+                        id: "chime".to_string(),
+                    }),
+                    ..eggs
+                },
+                2.0,
+            )
+            .unwrap();
+
+        let reopened = TimerBook::open(store, "phone".to_string()).unwrap();
+        assert_eq!(reopened.timers(), vec![edited]);
+    }
+
+    #[test]
+    fn editing_a_deleted_timer_says_it_was_deleted() {
+        let book = TimerBook::open(Arc::new(MemoryStore::default()), "phone".to_string()).unwrap();
+        let eggs = book.add_timer("Eggs".to_string(), 420, 1.0).unwrap();
+        book.delete_timer(eggs.id.clone(), 2.0).unwrap();
+        let error = book.edit_timer(eggs, 3.0).unwrap_err();
+        assert_eq!(error.to_string(), "That timer has been deleted.");
     }
 
     #[test]

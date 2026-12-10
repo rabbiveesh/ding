@@ -41,23 +41,38 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.ding.R
 import app.ding.core.Recent
 import app.ding.core.RunningTimer
 import app.ding.core.SaveSuggestion
+import app.ding.core.Set
 import app.ding.core.Timer
 import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TimersScreen(viewModel: TimersViewModel) {
+fun TimersScreen(viewModel: TimersViewModel, onOpenSets: () -> Unit) {
     val timers by viewModel.timers.collectAsStateWithLifecycle()
     val running by viewModel.running.collectAsStateWithLifecycle()
     val recents by viewModel.recents.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
+    val sets by viewModel.sets.collectAsStateWithLifecycle()
     var naming by remember { mutableStateOf<Recent?>(null) }
-    Scaffold(topBar = { TopAppBar(title = { Text(stringResource(R.string.app_name)) }) }) { padding ->
+    var editing by remember { mutableStateOf<Timer?>(null) }
+    LifecycleResumeEffect(Unit) {
+        viewModel.refreshSets()
+        onPauseOrDispose { }
+    }
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.app_name)) },
+                actions = { TextButton(onClick = onOpenSets) { Text(stringResource(R.string.sets)) } }
+            )
+        }
+    ) { padding ->
         LazyColumn(
             Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -85,13 +100,33 @@ fun TimersScreen(viewModel: TimersViewModel) {
                     onDecline = { viewModel.decline(recent) }
                 )
             }
-            if (timers.isNotEmpty()) {
-                item { SectionTitle(R.string.saved_header) }
-            }
-            items(timers, key = { it.id }) { timer ->
-                SavedTimer(timer, onStart = { viewModel.start(timer) }, onDelete = { viewModel.delete(timer) })
+            // Saved timers under their sets, by set name, then those in no set.
+            val bySet = timers.groupBy { timer -> sets.find { it.id == timer.setId } }
+            val groups: List<Set?> = sets.filter { it in bySet } + if (null in bySet) listOf(null) else emptyList()
+            groups.forEach { set ->
+                item(key = "set/${set?.id}") {
+                    SectionTitle(set?.name ?: stringResource(R.string.saved_header))
+                }
+                items(bySet.getValue(set), key = { it.id }) { timer ->
+                    SavedTimer(timer, onStart = { viewModel.start(timer) }, onEdit = { editing = timer })
+                }
             }
         }
+    }
+    editing?.let { timer ->
+        TimerEditor(
+            timer,
+            sets,
+            onSave = {
+                viewModel.edit(it)
+                editing = null
+            },
+            onDelete = {
+                viewModel.delete(timer)
+                editing = null
+            },
+            onDismiss = { editing = null }
+        )
     }
     naming?.let { recent ->
         NameDialog(
@@ -105,9 +140,12 @@ fun TimersScreen(viewModel: TimersViewModel) {
 }
 
 @Composable
-private fun SectionTitle(title: Int) {
+private fun SectionTitle(title: Int) = SectionTitle(stringResource(title))
+
+@Composable
+private fun SectionTitle(title: String) {
     Text(
-        stringResource(title),
+        title,
         style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.padding(top = 8.dp)
@@ -216,11 +254,11 @@ private fun countdown(endsAtMs: Double): String {
 }
 
 @Composable
-private fun SavedTimer(timer: Timer, onStart: () -> Unit, onDelete: () -> Unit) {
+private fun SavedTimer(timer: Timer, onStart: () -> Unit, onEdit: () -> Unit) {
     ListItem(
         modifier = Modifier.clickable(onClick = onStart),
         supportingContent = { Text(formatDuration(timer.durationSecs)) },
-        trailingContent = { TextButton(onClick = onDelete) { Text(stringResource(R.string.delete_timer)) } }
+        trailingContent = { TextButton(onClick = onEdit) { Text(stringResource(R.string.edit)) } }
     ) { Text(timer.name, style = MaterialTheme.typography.titleLarge) }
 }
 
