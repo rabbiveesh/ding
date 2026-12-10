@@ -97,7 +97,11 @@ val buildRustCore = tasks.register<BuildRustCore>("buildRustCore") {
             rustAbis.keys.flatMap { listOf("-t", it) } +
             listOf("-o", outputDir.get().asFile.absolutePath, "build", "--release")
     }
-    doFirst { environment("ANDROID_NDK_HOME", ndkDirectory.get().asFile.absolutePath) }
+    doFirst {
+        environment("ANDROID_NDK_HOME", ndkDirectory.get().asFile.absolutePath)
+        // Only this build's ABIs: a library left from a build for other ABIs would ship too.
+        outputDir.get().asFile.deleteRecursively()
+    }
     // Which ABIs it builds for decides what it builds: a change of ABIs is a rebuild.
     inputs.property("abis", rustAbis.keys.toList())
     inputs.dir(coreDir.dir("src"))
