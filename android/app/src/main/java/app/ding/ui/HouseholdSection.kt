@@ -85,7 +85,12 @@ fun HouseholdSection(user: FirebaseUser) {
     val now = sharing
     when {
         now == null -> if (busy) Text(stringResource(R.string.household_loading))
-        now.invited != null && now.household == null -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // An invite shows unless the user already shares with someone (a household they
+        // started alone, say by inviting someone else first, doesn't count).
+        now.invited != null &&
+            now.household?.emails.orEmpty().keys.all {
+                it == user.uid
+            } -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.household_invited, now.invited.fromEmail))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { act { households.join(now.invited) } }, enabled = !busy) {

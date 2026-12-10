@@ -51,8 +51,13 @@ class Households(private val db: FirebaseFirestore, private val uid: String, ema
         }
     }
 
-    /** Joins the household [invite] is to, and uses up the invite. */
+    /**
+     * Joins the household [invite] is to, and uses up the invite. A household the user
+     * started and is still alone in (from inviting someone first) is left: one household each.
+     */
     fun join(invite: Invite) {
+        mine().filter { it.id != invite.household && it.emails.keys.all { member -> member == uid } }
+            .forEach { leave(it) }
         val batch = db.batch()
         batch.update(
             db.collection(HOUSEHOLDS).document(invite.household),
