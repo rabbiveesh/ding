@@ -34,10 +34,9 @@ class FileChangeStore(private val dir: File) : ChangeStore {
 
     private fun keyOf(file: File) = URLDecoder.decode(file.name, Charsets.UTF_8.name())
 
-    private fun <T> guarded(block: () -> T): T =
-        try {
-            block()
-        } catch (e: IOException) {
-            throw StoreException.Failed(e.message ?: e.javaClass.simpleName)
-        }
+    private fun <T> guarded(block: () -> T): T = try {
+        block()
+    } catch (e: IOException) {
+        throw StoreException.Failed(e.message ?: e.javaClass.simpleName)
+    }
 }

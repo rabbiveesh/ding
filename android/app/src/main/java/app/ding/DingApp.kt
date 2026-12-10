@@ -9,13 +9,9 @@ import java.io.File
 
 /** This phone's saved timers, opened from its change log, or why they couldn't be. */
 sealed interface OpenedTimerBook {
-    data class Ready(
-        val book: TimerBook,
-    ) : OpenedTimerBook
+    data class Ready(val book: TimerBook) : OpenedTimerBook
 
-    data class Failed(
-        val error: TimerBookException,
-    ) : OpenedTimerBook
+    data class Failed(val error: TimerBookException) : OpenedTimerBook
 }
 
 class DingApp : Application() {

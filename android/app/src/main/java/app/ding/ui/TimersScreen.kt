@@ -1,5 +1,8 @@
 package app.ding.ui
 
+import android.icu.text.MeasureFormat
+import android.icu.util.Measure
+import android.icu.util.MeasureUnit
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,20 +27,23 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.ding.R
 import app.ding.core.Timer
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TimersScreen(viewModel: TimersViewModel) {
     val timers by viewModel.timers.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
-    Scaffold(topBar = { TopAppBar(title = { Text("Ding") }) }) { padding ->
+    Scaffold(topBar = { TopAppBar(title = { Text(stringResource(R.string.app_name)) }) }) { padding ->
         Column(
             Modifier.fillMaxSize().padding(padding).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             NewTimer(onSave = viewModel::add)
             viewModel.unreadableNotice?.let { Text(it) }
@@ -55,11 +61,11 @@ fun TimersScreen(viewModel: TimersViewModel) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CantOpenScreen(message: String) {
-    Scaffold(topBar = { TopAppBar(title = { Text("Ding") }) }) { padding ->
+    Scaffold(topBar = { TopAppBar(title = { Text(stringResource(R.string.app_name)) }) }) { padding ->
         Text(
             message,
             style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.padding(padding).padding(16.dp),
+            modifier = Modifier.padding(padding).padding(16.dp)
         )
     }
 }
@@ -75,7 +81,7 @@ private fun NewTimer(onSave: (String, UInt) -> Unit) {
             onValueChange = { name = it },
             label = { Text("Name") },
             singleLine = true,
-            modifier = Modifier.weight(2f),
+            modifier = Modifier.weight(2f)
         )
         OutlinedTextField(
             value = minutes,
@@ -83,7 +89,7 @@ private fun NewTimer(onSave: (String, UInt) -> Unit) {
             label = { Text("Min") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f)
         )
     }
     Button(
@@ -93,27 +99,29 @@ private fun NewTimer(onSave: (String, UInt) -> Unit) {
             minutes = ""
         },
         enabled = name.isNotBlank() && parsedMinutes != null,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth()
     ) { Text("Save timer") }
 }
 
 @Composable
 private fun SavedTimer(timer: Timer, onDelete: () -> Unit) {
     ListItem(
-        headlineContent = { Text(timer.name, style = MaterialTheme.typography.titleLarge) },
         supportingContent = { Text(formatDuration(timer.durationSecs)) },
-        trailingContent = { TextButton(onClick = onDelete) { Text("Delete") } },
-    )
+        trailingContent = { TextButton(onClick = onDelete) { Text("Delete") } }
+    ) { Text(timer.name, style = MaterialTheme.typography.titleLarge) }
 }
 
-/** "7 min", "1 h 30 min", "45 s". */
+/** The timer's length as the phone's locale writes it, e.g. "1 hr, 30 min" in English. */
 fun formatDuration(secs: UInt): String {
-    val h = secs / 3600u
-    val m = secs % 3600u / 60u
-    val s = secs % 60u
-    return listOfNotNull(
-        "$h h".takeIf { h > 0u },
-        "$m min".takeIf { m > 0u },
-        "$s s".takeIf { s > 0u },
-    ).joinToString(" ").ifEmpty { "0 s" }
+    val parts =
+        listOf(
+            secs / 3600u to MeasureUnit.HOUR,
+            secs % 3600u / 60u to MeasureUnit.MINUTE,
+            secs % 60u to MeasureUnit.SECOND
+        ).filter { (amount, _) -> amount > 0u }
+            .ifEmpty { listOf(0u to MeasureUnit.SECOND) }
+            .map { (amount, unit) -> Measure(amount.toInt(), unit) }
+    return MeasureFormat
+        .getInstance(Locale.getDefault(), MeasureFormat.FormatWidth.SHORT)
+        .formatMeasures(*parts.toTypedArray())
 }

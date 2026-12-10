@@ -11,13 +11,15 @@ ktlint {
 
 android {
     namespace = "app.ding"
-    compileSdk = 36
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
     ndkVersion = "27.1.12297006"
 
     defaultConfig {
         applicationId = "app.ding"
         minSdk = 29
-        targetSdk = 36
+        targetSdk = 37
         versionCode = 1
         versionName = "0.1.0"
     }
@@ -44,6 +46,7 @@ val coreLibrary = coreDir.file("target/${rustAbis.values.first()}/release/libdin
 /** Builds the Rust core for Android with cargo-ndk into [outputDir] (one folder per ABI). */
 abstract class BuildRustCore : Exec() {
     @get:OutputDirectory abstract val outputDir: DirectoryProperty
+
     @get:Internal abstract val ndkDirectory: DirectoryProperty
 }
 
@@ -77,7 +80,7 @@ val generateCoreBindings = tasks.register<GenerateCoreBindings>("generateCoreBin
         listOf(
             "run", "--quiet", "--features", "bindgen", "--bin", "uniffi-bindgen", "--",
             "generate", "--library", coreLibrary.asFile.absolutePath, "--language", "kotlin", "--no-format",
-            "--out-dir", outputDir.get().asFile.absolutePath,
+            "--out-dir", outputDir.get().asFile.absolutePath
         )
     }
     inputs.file(coreLibrary)
