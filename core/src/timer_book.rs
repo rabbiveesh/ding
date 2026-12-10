@@ -1,0 +1,191 @@
+//! The saved timers on this device: the stored log read through the app's storage, and
+//! new edits recorded into it. Storage is the app's (`ChangeStore`); the rules are here.
+
+use std::sync::{Arc, Mutex};
+
+use change_graph::{record, Edit, Stamp};
+
+use crate::stored::{change_key, decode, encode, CHANGE_KEY_PREFIX};
+use crate::timers::{new_timer_edits, timers, Timer, TimerChange};
+
+/// Storage failed in the app.
+#[derive(Debug, thiserror::Error, uniffi::Error)]
+pub enum StoreError {
+    #[error("storage failed: {message}")]
+    Failed { message: String },
+}
+
+impl From<uniffi::UnexpectedUniFFICallbackError> for StoreError {
+    fn from(error: uniffi::UnexpectedUniFFICallbackError) -> Self {
+        StoreError::Failed {
+            message: error.reason,
+        }
+    }
+}
+
+/// Where the app keeps the change log: plain keys and opaque values, the same shape as an
+/// unstorage driver. It knows nothing about timers; implemented in Kotlin.
+#[uniffi::export(with_foreign)]
+pub trait ChangeStore: Send + Sync {
+    /// Keeps `value` under `key`. Keys are unique per change, so nothing is overwritten.
+    fn put(&self, key: String, value: Vec<u8>) -> Result<(), StoreError>;
+    /// Every value whose key starts with `prefix`.
+    fn values_under(&self, prefix: String) -> Result<Vec<Vec<u8>>, StoreError>;
+}
+
+#[derive(Debug, thiserror::Error, uniffi::Error)]
+pub enum TimerBookError {
+    #[error("storage failed: {message}")]
+    Store { message: String },
+    #[error("a stored change can't be read: {message}")]
+    Unreadable { message: String },
+}
+
+impl From<StoreError> for TimerBookError {
+    fn from(error: StoreError) -> Self {
+        match error {
+            StoreError::Failed { message } => TimerBookError::Store { message },
+        }
+    }
+}
+
+/// This device's saved timers.
+#[derive(uniffi::Object)]
+pub struct TimerBook {
+    store: Arc<dyn ChangeStore>,
+    device: String,
+    changes: Mutex<Vec<TimerChange>>,
+}
+
+#[uniffi::export]
+impl TimerBook {
+    /// Reads the stored log. `device` names this device in every change it records.
+    #[uniffi::constructor]
+    pub fn open(store: Arc<dyn ChangeStore>, device: String) -> Result<Arc<Self>, TimerBookError> {
+        let changes = store
+            .values_under(CHANGE_KEY_PREFIX.to_string())?
+            .iter()
+            .map(|bytes| decode(bytes))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|error| TimerBookError::Unreadable {
+                message: error.to_string(),
+            })?;
+        Ok(Arc::new(TimerBook {
+            store,
+            device,
+            changes: Mutex::new(changes),
+        }))
+    }
+
+    /// The saved timers, by name.
+    pub fn timers(&self) -> Vec<Timer> {
+        timers(&self.changes.lock().expect("timer log lock"))
+    }
+
+    /// Saves a new timer. `at_ms` is the device clock, in milliseconds since the epoch.
+    pub fn add_timer(
+        &self,
+        name: String,
+        duration_secs: u32,
+        at_ms: f64,
+    ) -> Result<Timer, TimerBookError> {
+        let id = uuid::Uuid::new_v4().to_string();
+        self.record(&id, new_timer_edits(&name, duration_secs), at_ms)?;
+        Ok(Timer {
+            id,
+            name,
+            duration_secs,
+        })
+    }
+
+    /// Deletes a saved timer.
+    pub fn delete_timer(&self, id: String, at_ms: f64) -> Result<(), TimerBookError> {
+        self.record(&id, vec![Edit::Deleted(true)], at_ms)
+    }
+}
+
+impl TimerBook {
+    fn record(
+        &self,
+        id: &str,
+        edits: Vec<Edit<crate::timers::TimerEdit>>,
+        at_ms: f64,
+    ) -> Result<(), TimerBookError> {
+        let stamp = Stamp {
+            at: at_ms,
+            device: self.device.clone(),
+        };
+        let mut changes = self.changes.lock().expect("timer log lock");
+        let new = record(&changes, id, edits, &stamp);
+        for change in &new {
+            self.store.put(change_key(change), encode(change))?;
+        }
+        changes.extend(new);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    #[derive(Default)]
+    struct MemoryStore(Mutex<BTreeMap<String, Vec<u8>>>);
+
+    impl ChangeStore for MemoryStore {
+        fn put(&self, key: String, value: Vec<u8>) -> Result<(), StoreError> {
+            self.0.lock().unwrap().insert(key, value);
+            Ok(())
+        }
+        fn values_under(&self, prefix: String) -> Result<Vec<Vec<u8>>, StoreError> {
+            Ok(self
+                .0
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|(key, _)| key.starts_with(&prefix))
+                .map(|(_, value)| value.clone())
+                .collect())
+        }
+    }
+
+    #[test]
+    fn a_saved_timer_is_still_there_after_reopening_the_app() {
+        let store = Arc::new(MemoryStore::default());
+        let book = TimerBook::open(store.clone(), "phone".to_string()).unwrap();
+        let eggs = book.add_timer("Eggs".to_string(), 420, 1.0).unwrap();
+
+        let reopened = TimerBook::open(store, "phone".to_string()).unwrap();
+        assert_eq!(reopened.timers(), vec![eggs]);
+    }
+
+    #[test]
+    fn a_deleted_timer_stays_deleted_after_reopening_the_app() {
+        let store = Arc::new(MemoryStore::default());
+        let book = TimerBook::open(store.clone(), "phone".to_string()).unwrap();
+        let eggs = book.add_timer("Eggs".to_string(), 420, 1.0).unwrap();
+        book.delete_timer(eggs.id, 2.0).unwrap();
+
+        let reopened = TimerBook::open(store, "phone".to_string()).unwrap();
+        assert!(reopened.timers().is_empty());
+    }
+
+    #[test]
+    fn a_timer_that_fails_to_save_is_not_shown_as_saved() {
+        struct BrokenStore;
+        impl ChangeStore for BrokenStore {
+            fn put(&self, _: String, _: Vec<u8>) -> Result<(), StoreError> {
+                Err(StoreError::Failed {
+                    message: "disk full".to_string(),
+                })
+            }
+            fn values_under(&self, _: String) -> Result<Vec<Vec<u8>>, StoreError> {
+                Ok(vec![])
+            }
+        }
+        let book = TimerBook::open(Arc::new(BrokenStore), "phone".to_string()).unwrap();
+        assert!(book.add_timer("Eggs".to_string(), 420, 1.0).is_err());
+        assert!(book.timers().is_empty());
+    }
+}
