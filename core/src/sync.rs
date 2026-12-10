@@ -16,7 +16,7 @@ use crate::bundle::{decode_bundle, encode_bundle, into_bundles, sendable, Bundle
 use crate::cloud::{Cloud, Space};
 use crate::error::DingError;
 use crate::store::ChangeStore;
-use crate::stored::{syncs, SYNCED, SYNCED_KINDS};
+use crate::stored::{save_parts, syncs, SYNCED, SYNCED_KINDS};
 
 /// What one sync did.
 #[derive(uniffi::Record, Clone, Debug, PartialEq, Default)]
@@ -34,6 +34,7 @@ pub struct SyncReport {
 #[derive(uniffi::Object)]
 pub struct Syncer {
     store: Arc<dyn ChangeStore>,
+    device: String,
     running: Mutex<()>,
 }
 
@@ -64,10 +65,12 @@ pub fn syncs_to_cloud(key: String) -> bool {
 
 #[uniffi::export]
 impl Syncer {
+    /// Syncs `store`, the phone whose saves are made by `device`.
     #[uniffi::constructor]
-    pub fn new(store: Arc<dyn ChangeStore>) -> Arc<Self> {
+    pub fn new(store: Arc<dyn ChangeStore>, device: String) -> Arc<Self> {
         Arc::new(Syncer {
             store,
+            device,
             running: Mutex::new(()),
         })
     }
@@ -77,7 +80,7 @@ impl Syncer {
     /// returns; the books take them in on `reload`.
     pub fn sync(&self, cloud: Arc<dyn Cloud>, spaces: Vec<Space>) -> Result<SyncReport, DingError> {
         let _one_at_a_time = self.running.lock().expect("sync lock");
-        let mut state = State::read(self.store.as_ref())?;
+        let mut state = State::read(self.store.as_ref(), &self.device)?;
         let mut report = SyncReport::default();
         for space in &spaces {
             self.pull(cloud.as_ref(), space, &mut state, &mut report)?;
@@ -85,6 +88,7 @@ impl Syncer {
         for space in &spaces {
             report.pushed += self.push(cloud.as_ref(), space, &mut state)?;
         }
+        state.save(self.store.as_ref())?;
         Ok(report)
     }
 }
@@ -177,46 +181,69 @@ fn belongs_in(space: &Space, key: &str) -> bool {
     }
 }
 
+/// The key of sync's bookkeeping: one entry, replaced whole each time it changes.
+const STATE: &str = "synced:state";
+
 /// What each space is known to hold, and where pulling from it got to.
-#[derive(Default)]
+///
+/// Kept small: the saves this phone made go to the user's own space in the order they were
+/// made, so for those it keeps only how far (by the save's time) the space holds them all.
+/// Everything else (other devices' saves, and households, which get saves out of order as
+/// sets are shared) is kept key by key.
+#[derive(Default, Serialize, Deserialize)]
 struct State {
+    format: u32,
     spaces: BTreeMap<String, SpaceState>,
+    /// This phone's id, whose saves are kept as a high-water mark.
+    #[serde(skip)]
+    device: String,
 }
 
-#[derive(Default)]
+#[derive(Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct SpaceState {
-    holds: BTreeSet<String>,
     cursor: Option<String>,
-    seq: u64,
+    /// The user's own space holds every save this phone made, of each kind, up to this time.
+    own_up_to: BTreeMap<String, f64>,
+    /// Other keys the space holds.
+    keys: BTreeSet<String>,
 }
 
-/// One entry of sync's bookkeeping. Format 1.
-#[derive(Serialize, Deserialize)]
-struct Note {
+/// Sync's bookkeeping as the first version kept it: one note per change, never compacted.
+#[derive(Deserialize)]
+struct NoteV1 {
     format: u32,
     space: String,
-    /// Orders a space's notes: the latest cursor wins.
     seq: u64,
-    /// Keys the space now holds.
     keys: Vec<String>,
     cursor: Option<String>,
 }
 
 impl State {
-    fn read(store: &dyn ChangeStore) -> Result<Self, DingError> {
-        let mut state = State::default();
-        for bytes in store.values_under(SYNCED.to_string())? {
-            // A damaged note only means some saves are sent again: harmless.
-            let Ok(note) = serde_json::from_slice::<Note>(&bytes) else {
-                continue;
-            };
-            if note.format != 1 {
+    fn read(store: &dyn ChangeStore, device: &str) -> Result<Self, DingError> {
+        // A damaged state only means some saves are sent or read again: harmless.
+        let mut state = store
+            .get(STATE.to_string())?
+            .and_then(|bytes| serde_json::from_slice::<State>(&bytes).ok())
+            .filter(|state| state.format == 2)
+            .unwrap_or_default();
+        state.device = device.to_string();
+        let mut seqs = BTreeMap::new();
+        for key in store.keys_under(SYNCED.to_string())? {
+            if key == STATE {
                 continue;
             }
-            let space = state.spaces.entry(note.space).or_default();
-            space.holds.extend(note.keys);
-            if note.seq >= space.seq {
-                space.seq = note.seq;
+            let Some(note) = store
+                .get(key)?
+                .and_then(|bytes| serde_json::from_slice::<NoteV1>(&bytes).ok())
+                .filter(|note| note.format == 1)
+            else {
+                continue;
+            };
+            let space = state.spaces.entry(note.space.clone()).or_default();
+            space.keys.extend(note.keys);
+            if note.seq >= *seqs.get(&note.space).unwrap_or(&0) {
+                seqs.insert(note.space, note.seq);
                 space.cursor = note.cursor;
             }
         }
@@ -224,9 +251,25 @@ impl State {
     }
 
     fn holds(&self, space: &Space, key: &str) -> bool {
-        self.spaces
-            .get(&space.name())
-            .is_some_and(|s| s.holds.contains(key))
+        let Some(known) = self.spaces.get(&space.name()) else {
+            return false;
+        };
+        known.keys.contains(key) || self.own_up_to(space, known, key)
+    }
+
+    /// Whether `key` is a save of this phone's that the user's own space holds by its mark.
+    fn own_up_to(&self, space: &Space, known: &SpaceState, key: &str) -> bool {
+        let Space::User { .. } = space else {
+            return false;
+        };
+        let Some((prefix, device, at)) = save_parts(key) else {
+            return false;
+        };
+        device == self.device
+            && known
+                .own_up_to
+                .get(prefix)
+                .is_some_and(|&up_to| at <= up_to)
     }
 
     fn cursor(&self, space: &Space) -> Option<String> {
@@ -235,7 +278,8 @@ impl State {
             .and_then(|s| s.cursor.clone())
     }
 
-    /// Notes that `space` holds `keys` and pulling from it got to `cursor`.
+    /// Notes that `space` holds `keys` and pulling from it got to `cursor`, then stores the
+    /// bookkeeping, compacted, in place of what was there.
     fn record(
         &mut self,
         store: &dyn ChangeStore,
@@ -243,22 +287,63 @@ impl State {
         keys: Vec<String>,
         cursor: Option<String>,
     ) -> Result<(), DingError> {
-        let name = space.name();
-        let known = self.spaces.entry(name.clone()).or_default();
-        let note = Note {
-            format: 1,
-            space: name,
-            seq: known.seq + 1,
-            keys,
-            cursor,
-        };
+        let known = self.spaces.entry(space.name()).or_default();
+        known.cursor = cursor;
+        known.keys.extend(keys);
+        if let Space::User { .. } = space {
+            self.compact(store, space)?;
+        }
+        self.save(store)
+    }
+
+    /// Stores the bookkeeping in place of what was there.
+    fn save(&mut self, store: &dyn ChangeStore) -> Result<(), DingError> {
+        self.format = 2;
         store.put(
-            format!("{SYNCED}{}", uuid::Uuid::new_v4()),
-            serde_json::to_vec(&note).expect("notes always serialize"),
+            STATE.to_string(),
+            serde_json::to_vec(self).expect("sync state always serializes"),
         )?;
-        known.seq = note.seq;
-        known.cursor = note.cursor;
-        known.holds.extend(note.keys);
+        // Notes the first version left behind are in the state now.
+        for key in store.keys_under(SYNCED.to_string())? {
+            if key != STATE {
+                store.remove(key)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Raises the user's space's marks over this phone's saves it holds without a gap, and
+    /// forgets those saves' keys.
+    fn compact(&mut self, store: &dyn ChangeStore, space: &Space) -> Result<(), DingError> {
+        let name = space.name();
+        for prefix in SYNCED_KINDS {
+            let mut own: Vec<(f64, String)> = store
+                .keys_under(prefix.to_string())?
+                .into_iter()
+                .filter_map(|key| {
+                    let (_, device, at) = save_parts(&key)?;
+                    (device == self.device).then_some((at, key))
+                })
+                .collect();
+            own.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let mut up_to = None;
+            for (at, key) in &own {
+                if self.holds(space, key) {
+                    up_to = Some(*at);
+                } else {
+                    break;
+                }
+            }
+            let known = self.spaces.entry(name.clone()).or_default();
+            if let Some(up_to) = up_to {
+                known.own_up_to.insert(prefix.to_string(), up_to);
+                for (at, key) in own {
+                    if at <= up_to {
+                        known.keys.remove(&key);
+                    }
+                }
+            }
+        }
         Ok(())
     }
 }
@@ -372,7 +457,7 @@ mod tests {
         let store = Arc::new(MemoryStore::default());
         Phone {
             timers: TimerBook::open(store.clone(), name.to_string()).unwrap(),
-            syncer: Syncer::new(store.clone()),
+            syncer: Syncer::new(store.clone(), name.to_string()),
             store,
         }
     }
@@ -397,7 +482,7 @@ mod tests {
         assert_eq!(a.syncer.sync(cloud.clone(), me()).unwrap().pushed, 1);
         assert_eq!(a.syncer.sync(cloud.clone(), me()).unwrap().pushed, 0);
         // Also after the app restarts: what was sent is remembered on the phone.
-        let again = Syncer::new(a.store.clone());
+        let again = Syncer::new(a.store.clone(), "a".to_string());
         assert_eq!(again.sync(cloud.clone(), me()).unwrap().pushed, 0);
         assert_eq!(cloud.keys(&me()[0]).len(), 1);
     }
@@ -470,7 +555,7 @@ mod tests {
         assert_eq!(b.syncer.sync(cloud.clone(), me()).unwrap().pulled, 5);
         a.timers.add_timer("Last".to_string(), 60, 9.0).unwrap();
         a.syncer.sync(cloud.clone(), me()).unwrap();
-        let state = State::read(b.store.as_ref()).unwrap();
+        let state = State::read(b.store.as_ref(), "b").unwrap();
         assert_eq!(state.cursor(&me()[0]), Some("5".to_string()));
         assert_eq!(b.syncer.sync(cloud.clone(), me()).unwrap().pulled, 1);
     }
@@ -618,5 +703,47 @@ mod tests {
         assert_eq!(report.pulled, 1);
         // Still waiting the next time: it is never skipped.
         assert!(b.syncer.sync(cloud, me()).unwrap().needs_update);
+    }
+
+    #[test]
+    fn sync_keeps_one_small_entry_of_bookkeeping_however_much_it_sends() {
+        let cloud = FakeCloud::new();
+        let a = phone("a");
+        for n in 0..30 {
+            a.timers
+                .add_timer(format!("T{n}"), 60, f64::from(n))
+                .unwrap();
+            a.syncer.sync(cloud.clone(), me()).unwrap();
+        }
+        let synced = a.store.keys_under(SYNCED.to_string()).unwrap();
+        assert_eq!(synced, [STATE]);
+        let state = State::read(a.store.as_ref(), "a").unwrap();
+        let user = &state.spaces[&me()[0].name()];
+        assert!(user.keys.is_empty());
+        assert_eq!(user.own_up_to[crate::stored::TIMERS], 29.0);
+        // And nothing is sent twice.
+        assert_eq!(a.syncer.sync(cloud.clone(), me()).unwrap().pushed, 0);
+        assert_eq!(cloud.keys(&me()[0]).len(), 30);
+    }
+
+    #[test]
+    fn what_the_first_version_noted_as_sent_is_not_sent_again() {
+        let cloud = FakeCloud::new();
+        let a = phone("a");
+        a.timers.add_timer("Eggs".to_string(), 420, 1.0).unwrap();
+        let key = a
+            .store
+            .keys_under("changes:".to_string())
+            .unwrap()
+            .remove(0);
+        let note = serde_json::json!({
+            "format": 1, "space": me()[0].name(), "seq": 1, "keys": [key], "cursor": "7"
+        });
+        a.store
+            .put("synced:old".to_string(), note.to_string().into_bytes())
+            .unwrap();
+        a.syncer.sync(cloud.clone(), me()).unwrap();
+        assert!(cloud.keys(&me()[0]).is_empty());
+        assert_eq!(a.store.keys_under(SYNCED.to_string()).unwrap(), [STATE]);
     }
 }

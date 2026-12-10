@@ -30,24 +30,33 @@ const db = (uid) => env.authenticatedContext(uid).firestore();
 
 const bytes = (n) => Bytes.fromUint8Array(new Uint8Array(n).fill(7));
 
-/** Uploads a bundle the way the app does: the bundle and its usage raise in one write. */
-function upload(firestore, uid, id, size, { raiseBy = size, last = id, space = `users/${uid}` } = {}) {
-  return runTransaction(firestore, async (tx) => {
-    const usage = doc(firestore, 'usage', uid);
-    const now = (await tx.get(usage)).data();
-    const inWindow = now && Date.now() < now.windowStart.toMillis() + 3600_000;
-    tx.set(usage, {
-      bytes: (now?.bytes ?? 0) + raiseBy,
-      last,
-      windowStart: inWindow ? now.windowStart : serverTimestamp(),
-      writes: inWindow ? now.writes + 1 : 1,
+/**
+ * Uploads a bundle the way the app does: the bundle and its usage raise in one write,
+ * counted in the current window; if that is refused, once more as a new window's first.
+ */
+async function upload(firestore, uid, id, size, { raiseBy = size, last = id, space = `users/${uid}` } = {}) {
+  const attempt = (newWindow) =>
+    runTransaction(firestore, async (tx) => {
+      const usage = doc(firestore, 'usage', uid);
+      const now = (await tx.get(usage)).data();
+      const fresh = newWindow || !now;
+      tx.set(usage, {
+        bytes: (now?.bytes ?? 0) + raiseBy,
+        last,
+        windowStart: fresh ? serverTimestamp() : now.windowStart,
+        writes: fresh ? 1 : now.writes + 1,
+      });
+      tx.set(doc(firestore, `${space}/bundles/${id}`), {
+        data: bytes(size),
+        at: serverTimestamp(),
+        by: uid,
+      });
     });
-    tx.set(doc(firestore, `${space}/bundles/${id}`), {
-      data: bytes(size),
-      at: serverTimestamp(),
-      by: uid,
-    });
-  });
+  try {
+    await attempt(false);
+  } catch {
+    await attempt(true);
+  }
 }
 
 /** Sets a user's usage counter directly, as if they had uploaded before. */

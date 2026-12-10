@@ -63,7 +63,7 @@ class DingApp :
                 recents,
                 PhoneAlarms(alarms, rings),
                 rings,
-                Syncer(phone),
+                Syncer(phone, device),
                 reload = {
                     timers.reload()
                     runs.reload()

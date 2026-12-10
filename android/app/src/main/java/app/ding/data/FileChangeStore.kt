@@ -42,6 +42,11 @@ class FileChangeStore(private val dir: File) : ChangeStore {
         fileFor(key).takeIf { it.isFile }?.readBytes()
     }
 
+    override fun remove(key: String) = guarded {
+        Files.deleteIfExists(fileFor(key).toPath())
+        Unit
+    }
+
     private fun fileFor(key: String) = File(dir, URLEncoder.encode(key, Charsets.UTF_8.name()))
 
     private fun keyOf(file: File) = URLDecoder.decode(file.name, Charsets.UTF_8.name())

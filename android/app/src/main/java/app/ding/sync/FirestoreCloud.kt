@@ -10,6 +10,7 @@ import com.google.android.gms.tasks.Tasks
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.Blob
 import com.google.firebase.firestore.CollectionReference
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -30,17 +31,27 @@ import java.util.concurrent.TimeoutException
  */
 class FirestoreCloud(private val db: FirebaseFirestore, private val uid: String) : Cloud {
     override fun addBundle(space: Space, id: String, bundle: ByteArray) = guarded {
-        val usage = db.collection(USAGE).document(uid)
-        val document = bundlesOf(space).document(id)
-        await(
-            db.runTransaction { tx ->
-                tx.set(usage, Usage.raised(tx.get(usage), bundle.size.toLong(), id))
-                tx.set(
-                    document,
-                    mapOf("data" to Blob.fromBytes(bundle), "at" to FieldValue.serverTimestamp(), "by" to uid)
-                )
-            }
-        )
+        val upload = { counted: (DocumentSnapshot, Long, String) -> Map<String, Any> ->
+            val usage = db.collection(USAGE).document(uid)
+            val document = bundlesOf(space).document(id)
+            await(
+                db.runTransaction { tx ->
+                    tx.set(usage, counted(tx.get(usage), bundle.size.toLong(), id))
+                    tx.set(
+                        document,
+                        mapOf("data" to Blob.fromBytes(bundle), "at" to FieldValue.serverTimestamp(), "by" to uid)
+                    )
+                }
+            )
+        }
+        try {
+            upload(Usage::inWindow)
+        } catch (e: ExecutionException) {
+            // Refused: the hour's window may be over (only the server's clock can tell), so
+            // try once more as the first upload of a new window. Refused again: over a limit.
+            if ((e.cause as? FirebaseFirestoreException)?.code != Code.PERMISSION_DENIED) throw e
+            upload(Usage::inNewWindow)
+        }
         Unit
     }
 

@@ -41,6 +41,12 @@ The rules live in `firebase/firestore.rules`, with tests against the Firestore e
 Java). The limits on each user (bytes uploaded in total, uploads per hour, size of one
 upload) are the `limits()` block at the top of the rules.
 
+The app's side (`FirestoreCloud`, sync end to end, and how it meets the limits) is tested
+on an Android emulator against the Firebase emulators (Firestore and Auth), with the same
+rules: `cd firebase && npm run test:android` (with only the emulator connected, or
+`ANDROID_SERIAL` set to it; CI runs it too). The app learns no limit from anywhere: the rules
+alone hold them, judged by the server's clock, and the app reacts to being refused.
+
 After a change to the rules is merged, deploy them:
 
 ```sh
@@ -54,7 +60,7 @@ cd firebase && npx firebase-tools deploy --only firestore:rules --project ding-2
   Immutable once written.
 - `usage/{uid}`: what the user has uploaded, raised in the same write as every upload:
   `bytes`, `last` (the upload that last raised it), `windowStart` and `writes` (uploads in
-  the current hour).
+  the current hour, counted from the window's start by the server's clock).
 
 ## App Check
 
