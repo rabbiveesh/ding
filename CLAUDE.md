@@ -16,7 +16,7 @@ Kittens die when you do that. Before writing any non-trivial utility, look for a
 
 ## Do things the right way, not the short way
 
-The short way leads to more dead kittens. Prefer the properly typed, tested, maintainable approach even when a shortcut would work today. For example, Kotlin types for the Rust core are generated from the Rust code by UniFFI, never hand-copied, and values cross the boundary as typed objects. Every error the user can see has a user-facing message, enforced by the compiler: one exhaustive `when` (no `else`) per error type in `android/app/src/main/java/app/ding/ui/UserMessages.kt`, and only those messages reach the screen, never an exception's own text. CI runs the tests and lints. Vibe coding sets the pace, not the quality bar.
+The short way leads to more dead kittens. Prefer the properly typed, tested, maintainable approach even when a shortcut would work today. For example, Kotlin types for the Rust core are generated from the Rust code by UniFFI, never hand-copied, and values cross the boundary as typed objects. Every error the user can see has a user-facing message, enforced by the compiler: an error reaches the app only as `DingError`, and only errors implementing `UserFacing` convert into it (`core/src/error.rs`). The app shows that message and nothing else. CI runs the tests and lints. Vibe coding sets the pace, not the quality bar.
 
 ## Stack
 

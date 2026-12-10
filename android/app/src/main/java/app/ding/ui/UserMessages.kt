@@ -1,17 +1,15 @@
 package app.ding.ui
 
-import app.ding.core.TimerBookException
+import app.ding.core.DingException
 
 /*
- * What the user is told when something goes wrong. Each error type gets one function, an
- * exhaustive `when` with no `else`: a new kind of error that has no message here doesn't
- * compile. Only these messages are shown, never an exception's own text.
+ * What the user is told. Errors carry their user-facing message from the Rust core, where
+ * every error must implement `UserFacing` to reach the app at all; the app shows only that.
  */
 
-fun TimerBookException.userMessage(): String =
-    when (this) {
-        is TimerBookException.Store -> "Couldn't save on this phone. Please try again."
-    }
+/** Always set: the core builds every DingException from a user-facing message. */
+val DingException.userMessage: String
+    get() = checkNotNull(message)
 
 /** The notice for saved entries this version of the app couldn't read, if there are any. */
 fun unreadableSavesMessage(count: UInt): String? =

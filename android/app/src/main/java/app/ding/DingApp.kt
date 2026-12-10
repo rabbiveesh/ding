@@ -2,7 +2,7 @@ package app.ding
 
 import android.app.Application
 import app.ding.core.TimerBook
-import app.ding.core.TimerBookException
+import app.ding.core.DingException
 import app.ding.data.FileChangeStore
 import app.ding.data.deviceId
 import java.io.File
@@ -14,7 +14,7 @@ sealed interface OpenedTimerBook {
     ) : OpenedTimerBook
 
     data class Failed(
-        val error: TimerBookException,
+        val error: DingException,
     ) : OpenedTimerBook
 }
 
@@ -23,7 +23,7 @@ class DingApp : Application() {
     val timerBook: OpenedTimerBook by lazy {
         try {
             OpenedTimerBook.Ready(TimerBook.open(FileChangeStore(File(filesDir, "changes")), deviceId(this)))
-        } catch (e: TimerBookException) {
+        } catch (e: DingException) {
             OpenedTimerBook.Failed(e)
         }
     }

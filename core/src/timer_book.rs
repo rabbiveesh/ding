@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use change_graph::{record, Edit, Stamp};
 
+use crate::error::{DingError, UserFacing};
 use crate::stored::{decode, encode, save_key, CHANGE_KEY_PREFIX};
 use crate::timers::{new_timer_edits, timers, Timer, TimerChange};
 
@@ -34,16 +35,12 @@ pub trait ChangeStore: Send + Sync {
     fn values_under(&self, prefix: String) -> Result<Vec<Vec<u8>>, StoreError>;
 }
 
-#[derive(Debug, thiserror::Error, uniffi::Error)]
-pub enum TimerBookError {
-    #[error("storage failed: {reason}")]
-    Store { reason: String },
-}
-
-impl From<StoreError> for TimerBookError {
-    fn from(error: StoreError) -> Self {
-        match error {
-            StoreError::Failed { reason } => TimerBookError::Store { reason },
+impl UserFacing for StoreError {
+    fn user_message(&self) -> String {
+        match self {
+            StoreError::Failed { .. } => {
+                "Couldn't save on this phone. Please try again.".to_string()
+            }
         }
     }
 }
@@ -61,7 +58,7 @@ pub struct TimerBook {
 impl TimerBook {
     /// Reads the stored log. `device` names this device in every change it records.
     #[uniffi::constructor]
-    pub fn open(store: Arc<dyn ChangeStore>, device: String) -> Result<Arc<Self>, TimerBookError> {
+    pub fn open(store: Arc<dyn ChangeStore>, device: String) -> Result<Arc<Self>, DingError> {
         let mut changes = Vec::new();
         let mut unreadable = 0;
         for bytes in store.values_under(CHANGE_KEY_PREFIX.to_string())? {
@@ -95,7 +92,7 @@ impl TimerBook {
         name: String,
         duration_secs: u32,
         at_ms: f64,
-    ) -> Result<Timer, TimerBookError> {
+    ) -> Result<Timer, DingError> {
         let id = uuid::Uuid::new_v4().to_string();
         self.record(&id, new_timer_edits(&name, duration_secs), at_ms)?;
         Ok(Timer {
@@ -106,7 +103,7 @@ impl TimerBook {
     }
 
     /// Deletes a saved timer.
-    pub fn delete_timer(&self, id: String, at_ms: f64) -> Result<(), TimerBookError> {
+    pub fn delete_timer(&self, id: String, at_ms: f64) -> Result<(), DingError> {
         self.record(&id, vec![Edit::Deleted(true)], at_ms)
     }
 }
@@ -117,7 +114,7 @@ impl TimerBook {
         id: &str,
         edits: Vec<Edit<crate::timers::TimerEdit>>,
         at_ms: f64,
-    ) -> Result<(), TimerBookError> {
+    ) -> Result<(), DingError> {
         let stamp = Stamp {
             at: at_ms,
             device: self.device.clone(),
@@ -217,7 +214,11 @@ mod tests {
             }
         }
         let book = TimerBook::open(Arc::new(BrokenStore), "phone".to_string()).unwrap();
-        assert!(book.add_timer("Eggs".to_string(), 420, 1.0).is_err());
+        let error = book.add_timer("Eggs".to_string(), 420, 1.0).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "Couldn't save on this phone. Please try again."
+        );
         assert!(book.timers().is_empty());
     }
 }
