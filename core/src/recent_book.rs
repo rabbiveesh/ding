@@ -3,11 +3,11 @@
 
 use std::sync::Arc;
 
-use change_graph::Edit;
-
 use crate::error::DingError;
 use crate::log::{edits_of, Log};
-use crate::recents::{answer_id, answers, recents, AnswerEdit, Recent, RecentRules, SaveAnswer};
+use crate::recents::{
+    answer_edits, answer_id, answers, recents, AnswerEdit, Recent, RecentRules, SaveAnswer,
+};
 use crate::run_book::RunBook;
 use crate::store::ChangeStore;
 use crate::stored::RECENTS;
@@ -80,9 +80,10 @@ impl RecentBook {
 
 impl RecentBook {
     fn answer(&self, recent: &Recent, answer: SaveAnswer, at_ms: f64) -> Result<(), DingError> {
-        let id = answer_id(recent.name.as_deref(), recent.duration_secs);
+        let recent = answer_id(recent.name.as_deref(), recent.duration_secs);
+        let fact = uuid::Uuid::new_v4().to_string();
         self.answers.save(at_ms, |_| {
-            Ok((edits_of(&id, [Edit::Set(AnswerEdit::Answer(answer))]), ()))
+            Ok((edits_of(&fact, answer_edits(&recent, answer)), ()))
         })
     }
 }
@@ -149,5 +150,56 @@ mod tests {
         let reopened = open(phone.store.clone());
         let recent = reopened.recents.recents(11.0 * MINUTE).remove(0);
         assert_eq!(recent.save_suggestion, SaveSuggestion::None);
+    }
+
+    #[test]
+    fn an_answer_saved_by_an_older_version_of_the_app_still_counts() {
+        let phone = open(Arc::new(MemoryStore::default()));
+        run_to_the_end(&phone, Some("Tea"), 180, 0.0);
+        let old = change_graph::record(
+            &[],
+            &answer_id(Some("Tea"), 180),
+            vec![change_graph::Edit::Set(AnswerEdit::Answer(
+                SaveAnswer::Declined,
+            ))],
+            &change_graph::Stamp {
+                at: 1.0,
+                device: "phone".to_string(),
+            },
+        );
+        phone
+            .store
+            .put("recents:old".to_string(), crate::stored::encode(&old))
+            .unwrap();
+
+        let reopened = open(phone.store.clone());
+        let recent = reopened.recents.recents(11.0 * MINUTE).remove(0);
+        assert_eq!(recent.save_suggestion, SaveSuggestion::None);
+    }
+
+    #[test]
+    fn saved_on_one_phone_and_not_now_on_another_at_once_adds_up_to_saved() {
+        let store = Arc::new(MemoryStore::default());
+        let phone = open(store.clone());
+        run_to_the_end(&phone, Some("Tea"), 180, 0.0);
+        let recent = phone.recents.recents(10.0 * MINUTE).remove(0);
+        // Two phones answer without having seen each other's answer.
+        let other = RecentBook::open(
+            store.clone(),
+            "other".to_string(),
+            phone.runs.clone(),
+            phone.timers.clone(),
+        )
+        .unwrap();
+        other.decline(recent.clone(), 10.0 * MINUTE).unwrap();
+        phone
+            .recents
+            .save(recent, "Tea".to_string(), 10.0 * MINUTE)
+            .unwrap();
+
+        let reopened = open(store);
+        let answers = reopened.recents.answers.read(answers);
+        assert_eq!(answers.values().collect::<Vec<_>>(), [&SaveAnswer::Saved]);
+        assert!(reopened.recents.recents(11.0 * MINUTE).is_empty());
     }
 }

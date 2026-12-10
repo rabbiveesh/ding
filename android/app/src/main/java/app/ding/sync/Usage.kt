@@ -5,22 +5,28 @@ import com.google.firebase.firestore.FieldValue
 
 /**
  * A user's usage counter (`usage/{uid}`), raised in the same write as every upload. The
- * access rules hold it to the limits in `firebase/firestore.rules`: total bytes, and writes
- * per hour (counted in a window that starts again an hour after it opened).
+ * access rules alone hold it to the limits (`firebase/firestore.rules`): total bytes, and
+ * uploads in an hour's window, judged by the server's clock. The app knows neither number
+ * nor the time: it counts the upload in the window as it is, and if the rules refuse that
+ * because the window is over, it starts a new one.
  */
 object Usage {
-    private const val WINDOW_MS = 60 * 60 * 1000L
-
-    /** The counter after uploading [bytes] more in the upload [id], given it as it is now. */
-    fun raised(now: DocumentSnapshot, bytes: Long, id: String): Map<String, Any> {
-        val windowStart = now.getTimestamp("windowStart")
-        val inWindow = windowStart != null &&
-            System.currentTimeMillis() < windowStart.toDate().time + WINDOW_MS
+    /** The counter after uploading [bytes] more in the upload [id], counted in the current window. */
+    fun inWindow(now: DocumentSnapshot, bytes: Long, id: String): Map<String, Any> {
+        val windowStart = now.getTimestamp("windowStart") ?: return inNewWindow(now, bytes, id)
         return mapOf(
             "bytes" to (now.getLong("bytes") ?: 0L) + bytes,
             "last" to id,
-            "windowStart" to if (inWindow) windowStart else FieldValue.serverTimestamp(),
-            "writes" to if (inWindow) (now.getLong("writes") ?: 0L) + 1 else 1L
+            "windowStart" to windowStart,
+            "writes" to (now.getLong("writes") ?: 0L) + 1
         )
     }
+
+    /** The counter after uploading [bytes] more in the upload [id], as the first upload of a new window. */
+    fun inNewWindow(now: DocumentSnapshot, bytes: Long, id: String): Map<String, Any> = mapOf(
+        "bytes" to (now.getLong("bytes") ?: 0L) + bytes,
+        "last" to id,
+        "windowStart" to FieldValue.serverTimestamp(),
+        "writes" to 1L
+    )
 }

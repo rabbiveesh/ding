@@ -6,8 +6,8 @@ use std::sync::Arc;
 use crate::error::DingError;
 use crate::log::{edits_of, Log};
 use crate::runs::{
-    add_time_edit, next_ring_ms, running, runs, start_edits, started_on, stop_edit, Run, RunEdit,
-    RunError, RunningTimer, Start,
+    add_time_edit, next_ring_ms, running, runs, start_edits, started_on, stop_edit, Run, RunChange,
+    RunEdit, RunError, RunningTimer, Start,
 };
 use crate::store::ChangeStore;
 use crate::stored::RUNS;
@@ -99,6 +99,7 @@ impl RunBook {
         now_ms: f64,
     ) -> Result<RunningTimer, DingError> {
         self.log.save(now_ms, |changes| {
+            self.started_here(changes, &run_id)?;
             Ok((
                 edits_of(&run_id, [add_time_edit(changes, &run_id, secs, now_ms)?]),
                 (),
@@ -110,6 +111,7 @@ impl RunBook {
     /// Stops a running timer, or dismisses a ringing one.
     pub fn stop(&self, run_id: String, now_ms: f64) -> Result<(), DingError> {
         self.log.save(now_ms, |changes| {
+            self.started_here(changes, &run_id)?;
             Ok((
                 edits_of(&run_id, [stop_edit(changes, &run_id, now_ms)?]),
                 (),
@@ -153,6 +155,18 @@ impl RunBook {
     }
 }
 
+impl RunBook {
+    /// Only the phone that started a run changes it, so a run's changes never compete
+    /// (the same field changed on two phones at once can't happen to runs).
+    fn started_here(&self, changes: &[RunChange], run_id: &str) -> Result<(), RunError> {
+        if started_on(changes, self.log.device()).contains(run_id) {
+            Ok(())
+        } else {
+            Err(RunError::NotRunning(run_id.to_string()))
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -192,6 +206,18 @@ mod tests {
         assert!(here.running(MINUTE).is_empty());
         assert_eq!(here.next_ring_ms(0.0), None);
         assert_eq!(here.history().len(), 1);
+    }
+
+    #[test]
+    fn a_timer_running_on_another_phone_cant_be_stopped_or_extended_here() {
+        let store = Arc::new(MemoryStore::default());
+        let other = RunBook::open(store.clone(), "other".to_string()).unwrap();
+        let run = other.start_timer(eggs(), 0.0, 0).unwrap();
+
+        let here = RunBook::open(store, "phone".to_string()).unwrap();
+        assert!(here.stop(run.run_id.clone(), MINUTE).is_err());
+        assert!(here.add_time(run.run_id, 60, MINUTE).is_err());
+        assert_eq!(here.history()[0].ended_at_ms, None);
     }
 
     #[test]

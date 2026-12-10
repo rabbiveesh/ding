@@ -32,9 +32,12 @@ impl UserFacing for StoreError {
 /// unstorage driver.
 #[uniffi::export(with_foreign)]
 pub trait ChangeStore: Send + Sync {
-    /// Keeps `value` under `key`, whole or not at all. Keys are unique per save, so
-    /// nothing is overwritten.
+    /// Keeps `value` under `key`, whole or not at all, in place of anything there before.
+    /// Saves never reuse a key, so a save is never overwritten; only bookkeeping that is
+    /// not part of the change log (sync's state) is replaced.
     fn put(&self, key: String, value: Vec<u8>) -> Result<(), StoreError>;
+    /// Forgets `key`. Only bookkeeping is ever removed, never a save.
+    fn remove(&self, key: String) -> Result<(), StoreError>;
     /// Every value whose key starts with `prefix`.
     fn values_under(&self, prefix: String) -> Result<Vec<Vec<u8>>, StoreError>;
     /// Every key that starts with `prefix`.
@@ -81,6 +84,10 @@ pub mod memory {
         fn get(&self, key: String) -> Result<Option<Vec<u8>>, StoreError> {
             Ok(self.0.lock().unwrap().get(&key).cloned())
         }
+        fn remove(&self, key: String) -> Result<(), StoreError> {
+            self.0.lock().unwrap().remove(&key);
+            Ok(())
+        }
     }
 
     /// A store whose every save fails, as on a full disk.
@@ -100,6 +107,9 @@ pub mod memory {
         }
         fn get(&self, _: String) -> Result<Option<Vec<u8>>, StoreError> {
             Ok(None)
+        }
+        fn remove(&self, _: String) -> Result<(), StoreError> {
+            Ok(())
         }
     }
 }

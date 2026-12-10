@@ -5,7 +5,9 @@
   "description": "Ding's Firestore access rules, and their tests against the Firestore emulator.",
   "scripts": {
     "test": "firebase emulators:exec --only firestore --project demo-ding \"node --test\"",
-    "deploy": "firebase deploy --only firestore:rules --project ding-2cdc2"
+    "deploy": "firebase deploy --only firestore:rules --project ding-2cdc2",
+    "emulators": "firebase emulators:start --only firestore,auth --project demo-ding",
+    "test:android": "firebase emulators:exec --only firestore,auth --project demo-ding \"cd ../android && ./gradlew connectedDebugAndroidTest -Pding.abis=x86_64\""
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "6.0.0",

@@ -24,6 +24,7 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = "0.1.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
@@ -73,6 +74,8 @@ val buildRustCore = tasks.register<BuildRustCore>("buildRustCore") {
             listOf("-o", outputDir.get().asFile.absolutePath, "build", "--release")
     }
     doFirst { environment("ANDROID_NDK_HOME", ndkDirectory.get().asFile.absolutePath) }
+    // Which ABIs it builds for decides what it builds: a change of ABIs is a rebuild.
+    inputs.property("abis", rustAbis.keys.toList())
     inputs.dir(coreDir.dir("src"))
     inputs.file(coreDir.file("Cargo.toml"))
     inputs.file(coreDir.file("Cargo.lock"))
@@ -127,4 +130,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.play.services)
 
     testImplementation(libs.junit)
+    androidTestImplementation(libs.junit)
+    androidTestImplementation(libs.androidx.test.junit)
+    androidTestImplementation(libs.androidx.test.runner)
 }

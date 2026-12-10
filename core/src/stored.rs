@@ -45,6 +45,15 @@ pub fn syncs(key: &str) -> bool {
     SYNCED_KINDS.iter().any(|prefix| key.starts_with(prefix))
 }
 
+/// A save's key in its parts: its kind's prefix, the device that made it, and when (by that
+/// device's clock). Keys are the prefix and the save's first change id, `<device>.<at>.<n>`.
+pub fn save_parts(key: &str) -> Option<(&'static str, &str, f64)> {
+    let prefix = SYNCED_KINDS.iter().find(|p| key.starts_with(*p))?;
+    let (device, rest) = key[prefix.len()..].split_once('.')?;
+    let (at, _) = rest.rsplit_once('.')?;
+    Some((prefix, device, at.parse().ok()?))
+}
+
 /// The storage key of a save: its kind's prefix and its first change, which is unique.
 pub fn save_key<E>(prefix: &str, changes: &[Change<E>]) -> Option<String> {
     changes.first().map(|first| format!("{prefix}{}", first.id))
@@ -128,6 +137,15 @@ mod tests {
         assert!(!syncs("alarms-here:phone.1.000000"));
         assert!(!syncs("synced:abc"));
         assert!(syncs("changes:phone.1.000000"));
+    }
+
+    #[test]
+    fn a_saves_key_says_which_device_made_it_and_when() {
+        assert_eq!(
+            save_parts("runs:9f2c-41.1733.5.000000"),
+            Some((RUNS, "9f2c-41", 1733.5))
+        );
+        assert_eq!(save_parts("synced:abc"), None);
     }
 
     #[test]

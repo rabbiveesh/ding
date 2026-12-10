@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use change_graph::{merge, Change, Record};
+use change_graph::{merge, Change, Edit, Record};
 use serde::{Deserialize, Serialize};
 
 use crate::runs::{Run, RunOutcome};
@@ -59,49 +59,85 @@ pub enum SaveAnswer {
     Declined,
 }
 
-/// The one field of an answer record (whose id names the recent it answers).
+/// A field of an answer. Each answer is a fact of its own (a record with a fresh id), so
+/// answers given on two phones at once never compete: they add up (`answers`). Answers
+/// saved before that are records named after their recent, with no `Recent` field.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(tag = "field", content = "value", rename_all = "camelCase")]
 pub enum AnswerEdit {
     Answer(SaveAnswer),
+    /// The recent it answers (`answer_id`).
+    Recent(String),
 }
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum AnswerField {
     Answer,
+    Recent,
 }
 
 pub type AnswerChange = Change<AnswerEdit>;
 
 #[derive(Default)]
-pub struct AnswerDraft(Option<SaveAnswer>);
+pub struct AnswerDraft {
+    answer: Option<SaveAnswer>,
+    recent: Option<String>,
+}
 
 impl Record for AnswerDraft {
     type Edit = AnswerEdit;
     type Field = AnswerField;
 
-    fn field(_: &AnswerEdit) -> AnswerField {
-        AnswerField::Answer
+    fn field(edit: &AnswerEdit) -> AnswerField {
+        match edit {
+            AnswerEdit::Answer(_) => AnswerField::Answer,
+            AnswerEdit::Recent(_) => AnswerField::Recent,
+        }
     }
 
     fn apply(&mut self, edit: &AnswerEdit) {
-        let AnswerEdit::Answer(answer) = edit;
-        self.0 = Some(*answer);
+        match edit {
+            AnswerEdit::Answer(answer) => self.answer = Some(*answer),
+            AnswerEdit::Recent(recent) => self.recent = Some(recent.clone()),
+        }
     }
 }
 
-/// The id a recent's answer is stored under: its name and length.
+/// The id of the recent an answer is about: its name and length.
 pub fn answer_id(name: Option<&str>, duration_secs: u32) -> String {
     serde_json::to_string(&(name, duration_secs)).expect("a name and length always serialize")
 }
 
-/// The answers the log adds up to, by recent.
+/// The edits that record `answer` to the recent `recent`, as a new fact.
+pub fn answer_edits(recent: &str, answer: SaveAnswer) -> Vec<Edit<AnswerEdit>> {
+    vec![
+        Edit::Set(AnswerEdit::Recent(recent.to_string())),
+        Edit::Set(AnswerEdit::Answer(answer)),
+    ]
+}
+
+/// What the answers add up to, by recent. Saving outweighs "Not now": once saved on any
+/// phone, the timer exists, whatever was said elsewhere.
 pub fn answers(changes: &[AnswerChange]) -> BTreeMap<String, SaveAnswer> {
-    merge::<AnswerDraft>(changes)
-        .into_iter()
-        .filter(|merged| !merged.deleted)
-        .filter_map(|merged| Some((merged.id, merged.record.0?)))
-        .collect()
+    let mut answers = BTreeMap::new();
+    for merged in merge::<AnswerDraft>(changes) {
+        if merged.deleted {
+            continue;
+        }
+        let Some(answer) = merged.record.answer else {
+            continue;
+        };
+        let recent = merged.record.recent.unwrap_or(merged.id);
+        answers
+            .entry(recent)
+            .and_modify(|said| {
+                if answer == SaveAnswer::Saved {
+                    *said = SaveAnswer::Saved;
+                }
+            })
+            .or_insert(answer);
+    }
+    answers
 }
 
 const DAY_MS: f64 = 24.0 * 60.0 * 60.0 * 1000.0;
