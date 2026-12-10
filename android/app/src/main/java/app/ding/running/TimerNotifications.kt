@@ -1,0 +1,110 @@
+package app.ding.running
+
+import android.app.Notification
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import androidx.core.app.NotificationChannelCompat
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import app.ding.MainActivity
+import app.ding.R
+import app.ding.core.RunningTimer
+import app.ding.ui.RingActivity
+import app.ding.ui.displayName
+
+/** The notifications of running and ringing timers. */
+object TimerNotifications {
+    private const val RUNNING = "running"
+    private const val RINGING = "ringing"
+    private const val GROUP = "running_timers"
+
+    fun createChannels(context: Context) {
+        NotificationManagerCompat.from(context).createNotificationChannelsCompat(
+            listOf(
+                NotificationChannelCompat.Builder(RUNNING, NotificationManagerCompat.IMPORTANCE_LOW)
+                    .setName(context.getString(R.string.channel_running))
+                    .setShowBadge(false)
+                    .build(),
+                // The ringer plays the sound and vibrates; the channel only shows the alert.
+                NotificationChannelCompat.Builder(RINGING, NotificationManagerCompat.IMPORTANCE_HIGH)
+                    .setName(context.getString(R.string.channel_ringing))
+                    .setSound(null, null)
+                    .setVibrationEnabled(false)
+                    .build()
+            )
+        )
+    }
+
+    /** The service's own notification: how many timers are going. */
+    fun summary(context: Context, running: List<RunningTimer>): Notification =
+        NotificationCompat.Builder(context, RUNNING)
+            .setSmallIcon(R.drawable.ic_timer)
+            .setContentTitle(context.resources.getQuantityString(R.plurals.timers_running, running.size, running.size))
+            .setContentIntent(openApp(context))
+            .setGroup(GROUP)
+            .setGroupSummary(true)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .build()
+
+    /** A timer counting down: a live countdown, +1 min and Stop. */
+    fun counting(context: Context, timer: RunningTimer): Notification = NotificationCompat.Builder(context, RUNNING)
+        .setSmallIcon(R.drawable.ic_timer)
+        .setContentTitle(displayName(timer))
+        .setUsesChronometer(true)
+        .setChronometerCountDown(true)
+        .setWhen(timer.endsAtMs.toLong())
+        .setShowWhen(true)
+        .setContentIntent(openApp(context))
+        .setGroup(GROUP)
+        .setOngoing(true)
+        .setOnlyAlertOnce(true)
+        .setSilent(true)
+        .addAction(0, context.getString(R.string.add_minute), action(context, TimerActionReceiver.ADD_MINUTE, timer))
+        .addAction(0, context.getString(R.string.stop_timer), action(context, TimerActionReceiver.STOP, timer))
+        .build()
+
+    /** A timer whose time is up: full screen over the lock screen, until dismissed. */
+    fun ringing(context: Context, timer: RunningTimer): Notification {
+        val ringScreen = PendingIntent.getActivity(
+            context,
+            0,
+            Intent(context, RingActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        return NotificationCompat.Builder(context, RINGING)
+            .setSmallIcon(R.drawable.ic_timer)
+            .setContentTitle(displayName(timer))
+            .setContentText(context.getString(R.string.times_up))
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setFullScreenIntent(ringScreen, true)
+            .setContentIntent(ringScreen)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .addAction(0, context.getString(R.string.dismiss_timer), action(context, TimerActionReceiver.STOP, timer))
+            .addAction(
+                0,
+                context.getString(R.string.add_minute),
+                action(context, TimerActionReceiver.ADD_MINUTE, timer)
+            )
+            .build()
+    }
+
+    private fun openApp(context: Context) = PendingIntent.getActivity(
+        context,
+        0,
+        Intent(context, MainActivity::class.java),
+        PendingIntent.FLAG_IMMUTABLE
+    )
+
+    private fun action(context: Context, action: String, timer: RunningTimer) = PendingIntent.getBroadcast(
+        context,
+        0,
+        TimerActionReceiver.intent(context, action, timer.runId),
+        PendingIntent.FLAG_IMMUTABLE
+    )
+}

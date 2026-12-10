@@ -1,14 +1,21 @@
-//! Ding's rules: timers, sets and alarms as an append-only change log folded into the
+//! Ding's rules: timers, runs, sets and alarms as append-only change logs folded into the
 //! current state. Pure functions over data, plus one narrow boundary (`ChangeStore`)
-//! through which the app hands in the stored log. No I/O of its own.
+//! through which the app hands in the stored logs. No I/O of its own.
 
 mod error;
+mod log;
+mod run_book;
+mod runs;
+mod store;
 mod stored;
 mod timer_book;
 mod timers;
 
 pub use error::{DingError, UserFacing, UserMessage};
-pub use timer_book::{ChangeStore, StoreError, TimerBook};
+pub use run_book::RunBook;
+pub use runs::{Run, RunOutcome, RunningTimer, Weekday};
+pub use store::{ChangeStore, StoreError};
+pub use timer_book::TimerBook;
 pub use timers::{Timer, TimerChange};
 
 uniffi::setup_scaffolding!();

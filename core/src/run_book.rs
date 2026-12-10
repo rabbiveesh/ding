@@ -1,0 +1,235 @@
+//! This device's runs: the timers going now and the history of every run, kept in their
+//! own change log through the app's storage.
+
+use std::sync::Arc;
+
+use crate::error::DingError;
+use crate::log::{edits_of, Log};
+use crate::runs::{
+    add_time_edit, next_ring_ms, running, runs, start_edits, stop_edit, Run, RunEdit, RunError,
+    RunningTimer, Start,
+};
+use crate::store::ChangeStore;
+use crate::stored::RUNS;
+use crate::timers::Timer;
+
+/// This device's run history, and the timers going now.
+#[derive(uniffi::Object)]
+pub struct RunBook {
+    log: Log<RunEdit>,
+}
+
+#[uniffi::export]
+impl RunBook {
+    /// Reads the stored run history. `device` names this device in every change it records.
+    #[uniffi::constructor]
+    pub fn open(store: Arc<dyn ChangeStore>, device: String) -> Result<Arc<Self>, DingError> {
+        Ok(Arc::new(RunBook {
+            log: Log::open(store, RUNS, device)?,
+        }))
+    }
+
+    /// How many stored saves of run history this app couldn't read.
+    pub fn unreadable_saves(&self) -> u32 {
+        self.log.unreadable()
+    }
+
+    /// Starts a one-off timer right away, optionally named. Times are the device clock in
+    /// milliseconds since the epoch; `utc_offset_mins` is the phone's time zone offset then.
+    pub fn start_one_off(
+        &self,
+        name: Option<String>,
+        duration_secs: u32,
+        at_ms: f64,
+        utc_offset_mins: i32,
+    ) -> Result<RunningTimer, DingError> {
+        self.start(Start {
+            timer_id: None,
+            name,
+            duration_secs,
+            at_ms,
+            utc_offset_mins,
+        })
+    }
+
+    /// Starts a run of a saved timer right away.
+    pub fn start_timer(
+        &self,
+        timer: Timer,
+        at_ms: f64,
+        utc_offset_mins: i32,
+    ) -> Result<RunningTimer, DingError> {
+        self.start(Start {
+            timer_id: Some(timer.id),
+            name: Some(timer.name),
+            duration_secs: timer.duration_secs,
+            at_ms,
+            utc_offset_mins,
+        })
+    }
+
+    /// The timers going at `now_ms`, soonest to ring first; those whose time is up are
+    /// ringing until dismissed.
+    pub fn running(&self, now_ms: f64) -> Vec<RunningTimer> {
+        self.log.read(|changes| running(changes, now_ms))
+    }
+
+    /// When the next running timer rings, after `now_ms`; none if none will.
+    pub fn next_ring_ms(&self, now_ms: f64) -> Option<f64> {
+        self.log.read(|changes| next_ring_ms(changes, now_ms))
+    }
+
+    /// Adds time to a running timer (a ringing one rings again that long from now).
+    pub fn add_time(
+        &self,
+        run_id: String,
+        secs: u32,
+        now_ms: f64,
+    ) -> Result<RunningTimer, DingError> {
+        self.log.save(now_ms, |changes| {
+            Ok((
+                edits_of(&run_id, [add_time_edit(changes, &run_id, secs, now_ms)?]),
+                (),
+            ))
+        })?;
+        self.running_one(&run_id, now_ms)
+    }
+
+    /// Stops a running timer, or dismisses a ringing one.
+    pub fn stop(&self, run_id: String, now_ms: f64) -> Result<(), DingError> {
+        self.log.save(now_ms, |changes| {
+            Ok((
+                edits_of(&run_id, [stop_edit(changes, &run_id, now_ms)?]),
+                (),
+            ))
+        })
+    }
+
+    /// Every run, newest first.
+    pub fn history(&self) -> Vec<Run> {
+        self.log.read(runs)
+    }
+}
+
+impl RunBook {
+    fn start(&self, start: Start) -> Result<RunningTimer, DingError> {
+        let id = uuid::Uuid::new_v4().to_string();
+        self.log.save(start.at_ms, |_| {
+            Ok((edits_of(&id, start_edits(&start)?), ()))
+        })?;
+        self.running_one(&id, start.at_ms)
+    }
+
+    fn running_one(&self, run_id: &str, now_ms: f64) -> Result<RunningTimer, DingError> {
+        self.running(now_ms)
+            .into_iter()
+            .find(|timer| timer.run_id == run_id)
+            .ok_or_else(|| RunError::NotRunning(run_id.to_string()).into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::runs::RunOutcome;
+    use crate::store::memory::{BrokenStore, MemoryStore};
+
+    const MINUTE: f64 = 60_000.0;
+
+    fn eggs() -> Timer {
+        Timer {
+            id: "t1".to_string(),
+            name: "Eggs".to_string(),
+            duration_secs: 420,
+        }
+    }
+
+    #[test]
+    fn a_running_timer_is_still_running_after_the_app_restarts() {
+        let store = Arc::new(MemoryStore::default());
+        let book = RunBook::open(store.clone(), "phone".to_string()).unwrap();
+        let started = book.start_timer(eggs(), 0.0, 0).unwrap();
+
+        let reopened = RunBook::open(store, "phone".to_string()).unwrap();
+        assert_eq!(reopened.running(MINUTE), vec![started]);
+    }
+
+    #[test]
+    fn starting_a_saved_timer_runs_it_under_its_name_for_its_length() {
+        let book = RunBook::open(Arc::new(MemoryStore::default()), "phone".to_string()).unwrap();
+        let started = book.start_timer(eggs(), 0.0, 0).unwrap();
+        assert_eq!(started.name.as_deref(), Some("Eggs"));
+        assert_eq!(started.timer_id.as_deref(), Some("t1"));
+        assert_eq!(started.ends_at_ms, 7.0 * MINUTE);
+    }
+
+    #[test]
+    fn a_one_off_with_a_blank_name_has_no_name() {
+        let book = RunBook::open(Arc::new(MemoryStore::default()), "phone".to_string()).unwrap();
+        let started = book
+            .start_one_off(Some("  ".to_string()), 300, 0.0, 0)
+            .unwrap();
+        assert_eq!(started.name, None);
+        assert_eq!(started.timer_id, None);
+    }
+
+    #[test]
+    fn every_run_is_kept_in_history_with_how_it_ended() {
+        let store = Arc::new(MemoryStore::default());
+        let book = RunBook::open(store.clone(), "phone".to_string()).unwrap();
+        let cancelled = book.start_one_off(None, 300, 0.0, 0).unwrap();
+        book.stop(cancelled.run_id, MINUTE).unwrap();
+        let extended = book.start_timer(eggs(), 2.0 * MINUTE, 0).unwrap();
+        book.add_time(extended.run_id.clone(), 60, 3.0 * MINUTE)
+            .unwrap();
+        book.stop(extended.run_id, 20.0 * MINUTE).unwrap();
+
+        let history = RunBook::open(store, "phone".to_string()).unwrap().history();
+        let outcomes: Vec<Option<RunOutcome>> =
+            history.into_iter().map(|run| run.outcome).collect();
+        assert_eq!(
+            outcomes,
+            vec![Some(RunOutcome::Extended), Some(RunOutcome::CancelledEarly)]
+        );
+    }
+
+    #[test]
+    fn a_timer_that_fails_to_save_does_not_start() {
+        let book = RunBook::open(Arc::new(BrokenStore), "phone".to_string()).unwrap();
+        let error = book.start_one_off(None, 300, 0.0, 0).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "Couldn't save on this phone. Please try again."
+        );
+        assert!(book.running(0.0).is_empty());
+    }
+
+    #[test]
+    fn stopping_a_timer_twice_says_it_has_already_stopped() {
+        let book = RunBook::open(Arc::new(MemoryStore::default()), "phone".to_string()).unwrap();
+        let started = book.start_one_off(None, 300, 0.0, 0).unwrap();
+        book.stop(started.run_id.clone(), MINUTE).unwrap();
+        let error = book.stop(started.run_id, MINUTE).unwrap_err();
+        assert_eq!(error.to_string(), "That timer has already stopped.");
+    }
+
+    #[test]
+    fn two_timers_started_in_the_same_millisecond_both_run() {
+        let store = Arc::new(MemoryStore::default());
+        let book = RunBook::open(store.clone(), "phone".to_string()).unwrap();
+        book.start_one_off(None, 60, 0.0, 0).unwrap();
+        book.start_one_off(None, 120, 0.0, 0).unwrap();
+        let reopened = RunBook::open(store, "phone".to_string()).unwrap();
+        assert_eq!(reopened.running(0.0).len(), 2);
+    }
+
+    #[test]
+    fn runs_and_saved_timers_are_kept_apart_in_storage() {
+        let store = Arc::new(MemoryStore::default());
+        let book = RunBook::open(store.clone(), "phone".to_string()).unwrap();
+        book.start_timer(eggs(), 0.0, 0).unwrap();
+        let timers = crate::TimerBook::open(store, "phone".to_string()).unwrap();
+        assert!(timers.timers().is_empty());
+        assert_eq!(timers.unreadable_saves(), 0);
+    }
+}

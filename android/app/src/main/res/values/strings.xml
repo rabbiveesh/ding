@@ -1,9 +1,23 @@
 <resources>
     <string name="app_name">Ding</string>
-    <string name="timer_name">Name</string>
-    <string name="timer_minutes">Min</string>
-    <string name="save_timer">Save timer</string>
+    <string name="timer_name_optional">Name (optional)</string>
+    <string name="timer_minutes">Minutes</string>
+    <string name="start_timer">Start</string>
+    <string name="save_timer">Save</string>
     <string name="delete_timer">Delete</string>
+    <string name="stop_timer">Stop</string>
+    <string name="dismiss_timer">Dismiss</string>
+    <string name="add_minute">+1 min</string>
+    <string name="times_up">Time\'s up</string>
+    <string name="channel_running">Running timers</string>
+    <string name="channel_ringing">Ringing timers</string>
+    <string name="allow">Allow</string>
+    <string name="allow_notifications_why">Allow notifications so you can see running timers and hear them ring.</string>
+    <string name="allow_full_screen_why">Allow full-screen alerts so a timer rings over the lock screen.</string>
+    <plurals name="timers_running">
+        <item quantity="one">One timer running</item>
+        <item quantity="other">%d timers running</item>
+    </plurals>
     <plurals name="unreadable_saves">
         <item quantity="one">One saved item couldn\'t be read. Updating the app may fix this.</item>
         <item quantity="other">%d saved items couldn\'t be read. Updating the app may fix this.</item>

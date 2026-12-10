@@ -4,28 +4,30 @@
 //!
 //! - Format 1: `{"format":1,"change":{..}}`, one change per entry.
 //! - Format 2: `{"format":2,"changes":[..]}`, the changes of one save in one entry.
+//!
+//! Each kind of data keeps its saves under its own key prefix (`TIMERS`, `RUNS`).
 
-use serde::{Deserialize, Serialize};
-
-use crate::timers::TimerChange;
+use change_graph::Change;
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
 /// The storage format written today.
 pub const FORMAT: u32 = 2;
 
-/// The prefix every stored entry of changes starts its key with.
-pub const CHANGE_KEY_PREFIX: &str = "changes:";
+/// The key prefix of saved timers' changes (named before there was other data).
+pub const TIMERS: &str = "changes:";
 
-/// The storage key of a save: named after its first change, which is unique.
-pub fn save_key(changes: &[TimerChange]) -> Option<String> {
-    changes
-        .first()
-        .map(|first| format!("{CHANGE_KEY_PREFIX}{}", first.id))
+/// The key prefix of run history.
+pub const RUNS: &str = "runs:";
+
+/// The storage key of a save: its kind's prefix and its first change, which is unique.
+pub fn save_key<E>(prefix: &str, changes: &[Change<E>]) -> Option<String> {
+    changes.first().map(|first| format!("{prefix}{}", first.id))
 }
 
 #[derive(Serialize)]
-struct Save<'a> {
+struct Save<'a, E> {
     format: u32,
-    changes: &'a [TimerChange],
+    changes: &'a [Change<E>],
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -36,30 +38,32 @@ pub enum DecodeError {
     TooNew(u32),
 }
 
-pub fn encode(changes: &[TimerChange]) -> Vec<u8> {
+pub fn encode<E: Serialize>(changes: &[Change<E>]) -> Vec<u8> {
     serde_json::to_vec(&Save {
         format: FORMAT,
         changes,
     })
-    .expect("timer changes always serialize")
+    .expect("changes always serialize")
 }
 
-pub fn decode(bytes: &[u8]) -> Result<Vec<TimerChange>, DecodeError> {
+pub fn decode<E: DeserializeOwned>(bytes: &[u8]) -> Result<Vec<Change<E>>, DecodeError> {
     #[derive(Deserialize)]
     struct Format {
         format: u32,
     }
     #[derive(Deserialize)]
-    struct V1 {
-        change: TimerChange,
+    #[serde(bound = "E: DeserializeOwned")]
+    struct V1<E> {
+        change: Change<E>,
     }
     #[derive(Deserialize)]
-    struct V2 {
-        changes: Vec<TimerChange>,
+    #[serde(bound = "E: DeserializeOwned")]
+    struct V2<E> {
+        changes: Vec<Change<E>>,
     }
     match serde_json::from_slice::<Format>(bytes)?.format {
-        1 => Ok(vec![serde_json::from_slice::<V1>(bytes)?.change]),
-        2 => Ok(serde_json::from_slice::<V2>(bytes)?.changes),
+        1 => Ok(vec![serde_json::from_slice::<V1<E>>(bytes)?.change]),
+        2 => Ok(serde_json::from_slice::<V2<E>>(bytes)?.changes),
         newer => Err(DecodeError::TooNew(newer)),
     }
 }
@@ -67,7 +71,7 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<TimerChange>, DecodeError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::timers::new_timer_edits;
+    use crate::timers::{new_timer_edits, TimerChange};
     use change_graph::{record, Stamp};
 
     fn eggs() -> Vec<TimerChange> {
@@ -81,7 +85,7 @@ mod tests {
     #[test]
     fn a_stored_save_reads_back_the_same() {
         let changes = eggs();
-        assert_eq!(decode(&encode(&changes)).unwrap(), changes);
+        assert_eq!(decode::<_>(&encode(&changes)).unwrap(), changes);
     }
 
     #[test]
@@ -95,6 +99,9 @@ mod tests {
     #[test]
     fn changes_from_a_newer_app_are_refused_rather_than_misread() {
         let bytes = br#"{"format":99,"changes":[]}"#;
-        assert!(matches!(decode(bytes), Err(DecodeError::TooNew(99))));
+        assert!(matches!(
+            decode::<crate::timers::TimerEdit>(bytes),
+            Err(DecodeError::TooNew(99))
+        ));
     }
 }

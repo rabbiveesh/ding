@@ -15,12 +15,14 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val book = (application as DingApp).timerBook
+        val books = (application as DingApp).books
+        // Heals what the phone may have forgotten (alarms cleared by a force stop, say).
+        if (books is OpenedBooks.Ready) books.running.refresh()
         setContent {
             DingTheme {
-                when (book) {
-                    is OpenedTimerBook.Ready -> TimersScreen(viewModel { TimersViewModel(book.book) })
-                    is OpenedTimerBook.Failed -> CantOpenScreen(book.error.userMessage)
+                when (books) {
+                    is OpenedBooks.Ready -> TimersScreen(viewModel { TimersViewModel(books.timers, books.running) })
+                    is OpenedBooks.Failed -> CantOpenScreen(books.error.userMessage)
                 }
             }
         }
