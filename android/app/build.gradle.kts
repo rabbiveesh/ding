@@ -40,7 +40,12 @@ android {
 // Both tasks feed the variant's sources through the Variant API, so Gradle wires the
 // task dependencies itself.
 val coreDir = rootProject.layout.projectDirectory.dir("../core")
-val rustAbis = mapOf("arm64-v8a" to "aarch64-linux-android")
+// Phones are arm64. For an x86_64 emulator, build with -Pding.abis=arm64-v8a,x86_64.
+val rustTargets = mapOf("arm64-v8a" to "aarch64-linux-android", "x86_64" to "x86_64-linux-android")
+val rustAbis = (providers.gradleProperty("ding.abis").orNull ?: "arm64-v8a")
+    .split(",")
+    .map(String::trim)
+    .associateWith { abi -> rustTargets[abi] ?: error("No Rust target for ABI $abi") }
 val coreLibrary = coreDir.file("target/${rustAbis.values.first()}/release/libding_core.so")
 
 /** Builds the Rust core for Android with cargo-ndk into [outputDir] (one folder per ABI). */

@@ -8,12 +8,13 @@ Android only. Timers and alarms. No stopwatch, no Wear OS.
 - An **alarm** rings at a time of day, optionally repeating on chosen weekdays. Alarms belong to sets just like timers.
 - A **set** is a named group of timers and alarms with its own default ringtone and vibration pattern (e.g. "Baking", "Workout", "Mornings"). A timer or alarm inherits its set's ringtone but can override it.
 - Several timers run at once. Each rings with its own sound and shows its own name.
-- Time can be added to or taken off a running timer (e.g. +1 min).
+- Time can be added to or taken off a running timer (e.g. +1 min). On a timer that is already ringing, +1 min rings again a minute from now.
+- A running timer shows a live countdown in a notification, with +1 min and Stop, and keeps running (and ringing on time) after the phone restarts.
 - **Alarms ring only where someone opts in.** Opting in is per device and stays on that device: the device that creates an alarm is opted in; other devices (including the other person's phone, for an alarm in a shared set) see the alarm with a "ring on this phone" switch.
 
 ## 2. Quick start and one-offs
 
-- Typing a number starts a one-off timer immediately. No naming, no saving. This is the default path.
+- Typing a number starts a one-off timer immediately. No naming, no saving. This is the default path. The number is minutes; a name can be typed too, and is optional.
 - One-offs appear in a Recent list.
 - After a one-off finishes, show a chip: "Save this timer?" (suggest, never auto-save).
 - Recents expire automatically after about 7 days.
@@ -35,7 +36,7 @@ Android only. Timers and alarms. No stopwatch, no Wear OS.
 
 ## 5. Run history
 
-- Every run records: start time, planned duration, outcome (finished / cancelled early / extended), time added.
+- Every run records: start time, planned duration, outcome (finished / cancelled early / extended), time added. The outcome follows from when it was stopped: before its end is cancelled early; at or after its end is finished, or extended if time was added.
 - Time of day and weekday are first-class fields. They feed later suggestions (e.g. offering "eggs, 7 min" at breakfast).
 - History syncs, so suggestions use both people's runs on shared timers.
 

@@ -1,0 +1,110 @@
+package app.ding.running
+
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioManager
+import android.media.MediaPlayer
+import android.media.RingtoneManager
+import android.media.ToneGenerator
+import android.os.Build
+import android.os.PowerManager
+import android.os.VibrationAttributes
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import java.io.IOException
+
+/**
+ * Rings: the phone's alarm sound on a loop at alarm volume, and vibration, until stopped.
+ * It never goes silent: if no sound on the phone will play, it falls back to a generated tone.
+ */
+class Ringer(private val context: Context) {
+    private var player: MediaPlayer? = null
+    private var tone: ToneGenerator? = null
+    private val vibrator: Vibrator =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            context.getSystemService(VibratorManager::class.java).defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            context.getSystemService(Vibrator::class.java)
+        }
+
+    val isRinging get() = player != null || tone != null
+
+    fun start() {
+        if (isRinging) return
+        player = defaultSounds().firstNotNullOfOrNull(::play)
+        if (player == null) playTone()
+        vibrate()
+    }
+
+    fun stop() {
+        player?.release()
+        player = null
+        tone?.release()
+        tone = null
+        vibrator.cancel()
+    }
+
+    /** The phone's alarm sound, then its ringtone, then its notification sound. */
+    private fun defaultSounds() = listOf(
+        RingtoneManager.TYPE_ALARM,
+        RingtoneManager.TYPE_RINGTONE,
+        RingtoneManager.TYPE_NOTIFICATION
+    ).mapNotNull { RingtoneManager.getActualDefaultRingtoneUri(context, it) }
+
+    private fun play(sound: android.net.Uri): MediaPlayer? {
+        val player = MediaPlayer()
+        return try {
+            player.setAudioAttributes(ALARM_AUDIO)
+            player.setDataSource(context, sound)
+            player.isLooping = true
+            player.setWakeMode(context, PowerManager.PARTIAL_WAKE_LOCK)
+            player.setOnErrorListener { _, _, _ ->
+                stopSound()
+                playTone()
+                true
+            }
+            player.prepare()
+            player.start()
+            player
+        } catch (e: IOException) {
+            player.release()
+            null
+        } catch (e: IllegalStateException) {
+            player.release()
+            null
+        } catch (e: SecurityException) {
+            player.release()
+            null
+        }
+    }
+
+    private fun stopSound() {
+        player?.release()
+        player = null
+    }
+
+    private fun playTone() {
+        tone = ToneGenerator(AudioManager.STREAM_ALARM, ToneGenerator.MAX_VOLUME).also {
+            it.startTone(ToneGenerator.TONE_SUP_RINGTONE)
+        }
+    }
+
+    private fun vibrate() {
+        val pattern = VibrationEffect.createWaveform(longArrayOf(0, 800, 600), 0)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            vibrator.vibrate(pattern, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_ALARM))
+        } else {
+            @Suppress("DEPRECATION")
+            vibrator.vibrate(pattern, ALARM_AUDIO)
+        }
+    }
+
+    private companion object {
+        val ALARM_AUDIO: AudioAttributes = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ALARM)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+    }
+}
