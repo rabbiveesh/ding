@@ -24,7 +24,7 @@ Android only. Timers and alarms. No stopwatch, no Wear OS.
 
 ## 3. Ringing
 
-- Full-screen, loud, persistent until dismissed.
+- Full-screen, loud, persistent until dismissed. This includes right after a reboot, before the phone is first unlocked.
 - Vibration, with a per-set pattern or none.
 - Ringtones: device ringtones, bundled sounds, and imported sounds (§7).
 - A new set rings with the phone's alarm sound and the standard vibration until changed. Vibration patterns: standard, short pulses, long, heartbeat, none. A timer can pick its own sound; its vibration is always its set's. One-offs and timers in no set ring with the phone's alarm sound.

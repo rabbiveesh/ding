@@ -14,6 +14,7 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import app.ding.core.Ring
 import app.ding.core.vibrationPattern
+import app.ding.sounds.BundledSound
 import app.ding.sounds.uri
 import java.io.IOException
 
@@ -54,12 +55,17 @@ class Ringer(private val context: Context) {
         vibrator.cancel()
     }
 
-    /** The phone's alarm sound, then its ringtone, then its notification sound. */
+    /**
+     * The phone's alarm sound, its ringtone, its notification sound, then a sound that comes
+     * with the app (always there, even before the phone is first unlocked after a reboot,
+     * when the phone's own sounds may not be readable yet).
+     */
     private fun defaultSounds() = listOf(
         RingtoneManager.TYPE_ALARM,
         RingtoneManager.TYPE_RINGTONE,
         RingtoneManager.TYPE_NOTIFICATION
-    ).mapNotNull { RingtoneManager.getActualDefaultRingtoneUri(context, it) }
+    ).mapNotNull { RingtoneManager.getActualDefaultRingtoneUri(context, it) } +
+        BundledSound.BELL.uri(context)
 
     private fun play(sound: android.net.Uri): MediaPlayer? {
         val player = MediaPlayer()

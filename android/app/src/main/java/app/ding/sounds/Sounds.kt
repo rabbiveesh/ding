@@ -28,8 +28,11 @@ enum class BundledSound(val id: String, @param:RawRes val raw: Int, @param:Strin
 fun Sound.uri(context: Context): Uri? = when (this) {
     Sound.PhoneAlarm -> RingtoneManager.getActualDefaultRingtoneUri(context, RingtoneManager.TYPE_ALARM)
     is Sound.Phone -> uri.toUri()
-    is Sound.Bundled -> BundledSound.of(id)?.let { rawUri(context, it.raw) }
+    is Sound.Bundled -> BundledSound.of(id)?.uri(context)
 }
+
+/** Where a bundled sound plays from: inside the app, so always there. */
+fun BundledSound.uri(context: Context): Uri = rawUri(context, raw)
 
 /** The sound's name, as the user knows it. */
 fun Sound.title(context: Context): String = when (this) {
