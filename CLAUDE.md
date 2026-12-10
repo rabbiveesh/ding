@@ -66,4 +66,4 @@ Test names say what the user would notice ("a saved timer is still there after r
 
 ## Kitten death toll
 
-Finish every piece of work for the developer (each PR, each reply that reports finished work) with a **kitten death toll**: an honest count of the shortcuts taken and wheels reinvented, with each one named, why it happened, and what would fix it. Zero is the goal. Never round down.
+Finish every piece of work for the developer (each PR, each reply that reports finished work) with a **kitten death toll**: an honest count of the shortcuts taken and wheels reinvented, with each one named, why it happened, and what would fix it. Zero is the goal. Never round down. Shortcuts the developer has explicitly accepted are laid to rest in `docs/kitten-graveyard.md` and not counted again; add one there only when the developer accepts it.
