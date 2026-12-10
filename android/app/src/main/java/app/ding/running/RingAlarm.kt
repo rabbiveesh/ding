@@ -46,11 +46,16 @@ class RingReceiver : BroadcastReceiver() {
     }
 }
 
-/** After a reboot or an app update the phone has forgotten its alarms: set them again. */
+/**
+ * After a reboot (as soon as it finishes, before the first unlock) or an app update, the
+ * phone has forgotten its alarms: set them again.
+ */
 class RescheduleReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
-            Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> context.runningTimers()?.refresh()
+            Intent.ACTION_LOCKED_BOOT_COMPLETED,
+            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_MY_PACKAGE_REPLACED -> context.runningTimers()?.refresh()
         }
     }
 }

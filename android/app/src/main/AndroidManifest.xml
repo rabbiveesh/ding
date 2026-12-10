@@ -16,6 +16,8 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
+    <!-- Ding's data is in device-protected storage, and the parts that ring are direct-boot
+         aware, so timers ring after a reboot even before the phone is first unlocked. -->
     <application
         android:name=".DingApp"
         android:allowBackup="true"
@@ -37,6 +39,7 @@
 
         <activity
             android:name=".ui.RingActivity"
+            android:directBootAware="true"
             android:excludeFromRecents="true"
             android:exported="false"
             android:launchMode="singleTask"
@@ -46,21 +49,26 @@
 
         <service
             android:name=".running.RunningTimersService"
+            android:directBootAware="true"
             android:exported="false"
             android:foregroundServiceType="systemExempted" />
 
         <receiver
             android:name=".running.RingReceiver"
+            android:directBootAware="true"
             android:exported="false" />
 
         <receiver
             android:name=".running.TimerActionReceiver"
+            android:directBootAware="true"
             android:exported="false" />
 
         <receiver
             android:name=".running.RescheduleReceiver"
+            android:directBootAware="true"
             android:exported="false">
             <intent-filter>
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>

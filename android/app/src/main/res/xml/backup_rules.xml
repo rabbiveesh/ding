@@ -2,4 +2,5 @@
 <!-- Android 11 and older: same rule as data_extraction_rules.xml. -->
 <full-backup-content>
     <exclude domain="sharedpref" path="device.xml" />
+    <exclude domain="device_sharedpref" path="device.xml" />
 </full-backup-content>
