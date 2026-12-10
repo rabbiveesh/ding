@@ -78,3 +78,17 @@ fun DeletedWhileEdited(name: String, onKeepDeleted: () -> Unit, onRestore: () ->
         }
     }
 }
+
+/** Marks something the other person added or changed since the user last looked. */
+@Composable
+fun NewMark() {
+    Text(
+        stringResource(R.string.new_mark),
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.primary
+    )
+}
+
+/** A button's [label], with a dot when there is something new from the other person behind it. */
+@Composable
+fun withNewMark(label: String, new: Boolean): String = if (new) stringResource(R.string.with_new_mark, label) else label

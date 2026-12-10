@@ -3,9 +3,14 @@ package app.ding.sync
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.ding.core.CloudException
+import app.ding.core.Kind
+import app.ding.core.SetBook
+import app.ding.core.Sharing
+import app.ding.core.Sound
 import app.ding.core.Space
 import app.ding.core.Syncer
 import app.ding.core.TimerBook
+import app.ding.core.Vibration
 import app.ding.data.FileChangeStore
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.FirebaseApp
@@ -54,15 +59,35 @@ class FirestoreCloudTest {
             }
         }
         db = FirebaseFirestore.getInstance(app)
-        val auth = FirebaseAuth.getInstance(app)
-        val email = "${UUID.randomUUID()}@example.com"
-        uid = Tasks.await(auth.createUserWithEmailAndPassword(email, "password")).user!!.uid
+        auth = FirebaseAuth.getInstance(app)
+        uid = signUp().first
     }
 
-    private fun phone(name: String): Pair<TimerBook, Syncer> {
-        val store = FileChangeStore(File(context.cacheDir, "phone-${UUID.randomUUID()}"))
-        return TimerBook.open(store, name) to Syncer(store, name)
+    private lateinit var auth: FirebaseAuth
+
+    /** Signs in as a new user; their uid and email. */
+    private fun signUp(): Pair<String, String> {
+        val email = "${UUID.randomUUID()}@example.com"
+        return Tasks.await(auth.createUserWithEmailAndPassword(email, "password")).user!!.uid to email
     }
+
+    /** One phone: its books, and its sync. */
+    private class Phone(name: String, dir: File) {
+        val store = FileChangeStore(dir)
+        val sharing: Sharing = Sharing.open(store, name)
+        val timers: TimerBook = TimerBook.open(store, name, sharing)
+        val sets: SetBook = SetBook.open(sharing, timers)
+        val syncer = Syncer(store, name)
+
+        fun reload() {
+            timers.reload()
+            sets.reload()
+        }
+    }
+
+    private fun newPhone(name: String) = Phone(name, File(context.cacheDir, "phone-${UUID.randomUUID()}"))
+
+    private fun phone(name: String): Pair<TimerBook, Syncer> = newPhone(name).let { it.timers to it.syncer }
 
     private fun mine() = listOf(Space.User(uid))
 
@@ -101,6 +126,41 @@ class FirestoreCloudTest {
         assertEquals(1u, sync.sync(FirestoreCloud(db, uid), mine()).pushed)
         val usage = Tasks.await(db.collection("usage").document(uid).get())
         assertEquals(1L, usage.getLong("writes"))
+    }
+
+    @Test
+    fun aSetSharedWithTheHouseholdReachesTheOtherPersonThroughTheCloud() {
+        val aliceAccount = signUp()
+        val bobAccount = signUp()
+
+        // Alice invites Bob and shares a set.
+        Tasks.await(auth.signInWithEmailAndPassword(aliceAccount.second, "password"))
+        Households(db, aliceAccount.first, aliceAccount.second).invite(bobAccount.second)
+        val household = Households(db, aliceAccount.first, aliceAccount.second).mine().single().id
+        val alicePhone = newPhone("alice-phone")
+        val baking = alicePhone.sets.addSet("Baking", Sound.PhoneAlarm, Vibration.STANDARD, 1.0)
+        alicePhone.sets.share(baking.id, household, 2.0)
+        val bread = alicePhone.timers.addTimer("Bread", 1800u, 3.0)
+        alicePhone.timers.editTimer(bread.copy(setId = baking.id), 4.0)
+        alicePhone.timers.addTimer("Private", 60u, 5.0)
+        val aliceSpaces = listOf(Space.User(aliceAccount.first), Space.Household(household))
+        alicePhone.sharing.viewAs(aliceAccount.first, listOf(household), 6.0)
+        alicePhone.syncer.sync(FirestoreCloud(db, aliceAccount.first), aliceSpaces)
+
+        // Bob joins and syncs.
+        Tasks.await(auth.signInWithEmailAndPassword(bobAccount.second, "password"))
+        val bobHouseholds = Households(db, bobAccount.first, bobAccount.second)
+        bobHouseholds.join(bobHouseholds.invited()!!)
+        val bobPhone = newPhone("bob-phone")
+        bobPhone.sharing.viewAs(bobAccount.first, listOf(household), 1.0)
+        val bobSpaces = listOf(Space.User(bobAccount.first), Space.Household(household))
+        bobPhone.syncer.sync(FirestoreCloud(db, bobAccount.first), bobSpaces)
+        bobPhone.reload()
+        bobPhone.sharing.viewAs(bobAccount.first, listOf(household), 2.0)
+
+        assertEquals(listOf("Baking"), bobPhone.sets.sets().map { it.name })
+        assertEquals(listOf("Bread"), bobPhone.timers.timers().map { it.name })
+        assertEquals(listOf(bread.id), bobPhone.sharing.takeNews(Kind.TIMERS))
     }
 
     /** Sets the user's usage counter directly in the emulator, past the access rules. */

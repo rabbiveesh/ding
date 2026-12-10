@@ -42,6 +42,7 @@ class MainActivity : ComponentActivity() {
                                             books.running,
                                             books.rings,
                                             books.recents,
+                                            books.sharing,
                                             tookInUpdates()
                                         )
                                     },
@@ -53,14 +54,14 @@ class MainActivity : ComponentActivity() {
                             composable(ALARMS) {
                                 AlarmsScreen(
                                     viewModel {
-                                        AlarmsViewModel(books.alarms, books.sets, tookInUpdates())
+                                        AlarmsViewModel(books.alarms, books.sets, books.sharing, tookInUpdates())
                                     },
                                     onBack = { nav.popBackStack() }
                                 )
                             }
                             composable(SETS) {
                                 SetsScreen(
-                                    viewModel { SetsViewModel(books.sets, tookInUpdates()) },
+                                    viewModel { SetsViewModel(books.sets, books.sharing, tookInUpdates()) },
                                     onBack = { nav.popBackStack() }
                                 )
                             }

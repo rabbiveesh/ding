@@ -1,12 +1,14 @@
 //! The saved timers on this device: their change log read through the app's storage, and
 //! new edits recorded into it. Storage is the app's (`ChangeStore`); the rules are here.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use change_graph::Edit;
 
 use crate::error::DingError;
 use crate::log::{edits_of, Log};
+use crate::sharing::{hidden_placed, made_by, Sharing};
 use crate::store::ChangeStore;
 use crate::stored::TIMERS;
 use crate::timers::{
@@ -18,15 +20,22 @@ use crate::timers::{
 #[derive(uniffi::Object)]
 pub struct TimerBook {
     log: Log<TimerEdit>,
+    sharing: Arc<Sharing>,
 }
 
 #[uniffi::export]
 impl TimerBook {
-    /// Reads the stored log. `device` names this device in every change it records.
+    /// Reads the stored log. `device` names this device in every change it records;
+    /// `sharing` says which timers its user sees.
     #[uniffi::constructor]
-    pub fn open(store: Arc<dyn ChangeStore>, device: String) -> Result<Arc<Self>, DingError> {
+    pub fn open(
+        store: Arc<dyn ChangeStore>,
+        device: String,
+        sharing: Arc<Sharing>,
+    ) -> Result<Arc<Self>, DingError> {
         Ok(Arc::new(TimerBook {
             log: Log::open(store, TIMERS, device)?,
+            sharing,
         }))
     }
 
@@ -43,7 +52,12 @@ impl TimerBook {
 
     /// Timers changed in the same way on two phones that hadn't seen each other's change.
     pub fn clashes(&self) -> Vec<TimerClash> {
-        self.log.read(timer_clashes)
+        let hidden = self.hidden();
+        self.log
+            .read(timer_clashes)
+            .into_iter()
+            .filter(|c| !hidden.contains(&c.timer_id))
+            .collect()
     }
 
     /// Timers deleted on one phone while another was still changing them, as they were:
@@ -62,9 +76,14 @@ impl TimerBook {
         self.log.restore(&timer_id, at_ms)
     }
 
-    /// The saved timers, by name.
+    /// The saved timers the user sees, by name.
     pub fn timers(&self) -> Vec<Timer> {
-        self.log.read(timers)
+        let hidden = self.hidden();
+        self.log
+            .read(timers)
+            .into_iter()
+            .filter(|t| !hidden.contains(&t.id))
+            .collect()
     }
 
     /// Saves a new timer, in no set. `at_ms` is the device clock, in milliseconds since
@@ -110,6 +129,41 @@ impl TimerBook {
     }
 }
 
+impl TimerBook {
+    /// Who looks at these timers, and the sets that decide what they see.
+    #[cfg(test)]
+    pub(crate) fn sharing(&self) -> Arc<Sharing> {
+        self.sharing.clone()
+    }
+
+    /// The ids of timers hidden from the user: in a set they don't see, or moved out of a
+    /// shared set by the other person.
+    fn hidden(&self) -> BTreeSet<String> {
+        let Some(viewer) = self.sharing.viewer() else {
+            return BTreeSet::new();
+        };
+        let (sets, hidden_sets) = self.sharing.set_view();
+        self.log.read(|changes| {
+            let placed = made_by(changes, |e| matches!(e, TimerEdit::SetId(_)));
+            timers(changes)
+                .into_iter()
+                .filter(|t| {
+                    let by = placed.get(&t.id).map(String::as_str);
+                    hidden_placed(t.set_id.as_deref(), by, &sets, &hidden_sets, &viewer)
+                })
+                .map(|t| t.id)
+                .collect()
+        })
+    }
+
+    /// A book of timers on its own, as a phone with nobody signed in has it.
+    #[cfg(test)]
+    pub fn alone(store: Arc<dyn ChangeStore>, device: &str) -> Arc<Self> {
+        let sharing = Sharing::open(store.clone(), device.to_string()).unwrap();
+        TimerBook::open(store, device.to_string(), sharing).unwrap()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -118,28 +172,28 @@ mod tests {
     #[test]
     fn a_saved_timer_is_still_there_after_reopening_the_app() {
         let store = Arc::new(MemoryStore::default());
-        let book = TimerBook::open(store.clone(), "phone".to_string()).unwrap();
+        let book = TimerBook::alone(store.clone(), "phone");
         let eggs = book.add_timer("Eggs".to_string(), 420, 1.0).unwrap();
 
-        let reopened = TimerBook::open(store, "phone".to_string()).unwrap();
+        let reopened = TimerBook::alone(store, "phone");
         assert_eq!(reopened.timers(), vec![eggs]);
     }
 
     #[test]
     fn a_deleted_timer_stays_deleted_after_reopening_the_app() {
         let store = Arc::new(MemoryStore::default());
-        let book = TimerBook::open(store.clone(), "phone".to_string()).unwrap();
+        let book = TimerBook::alone(store.clone(), "phone");
         let eggs = book.add_timer("Eggs".to_string(), 420, 1.0).unwrap();
         book.delete_timer(eggs.id, 2.0).unwrap();
 
-        let reopened = TimerBook::open(store, "phone".to_string()).unwrap();
+        let reopened = TimerBook::alone(store, "phone");
         assert!(reopened.timers().is_empty());
     }
 
     #[test]
     fn saving_a_timer_writes_it_as_one_entry_so_it_is_never_half_saved() {
         let store = Arc::new(MemoryStore::default());
-        let book = TimerBook::open(store.clone(), "phone".to_string()).unwrap();
+        let book = TimerBook::alone(store.clone(), "phone");
         book.add_timer("Eggs".to_string(), 420, 1.0).unwrap();
         assert_eq!(store.0.lock().unwrap().len(), 1);
     }
@@ -147,7 +201,7 @@ mod tests {
     #[test]
     fn a_damaged_entry_is_skipped_and_counted_without_losing_the_other_timers() {
         let store = Arc::new(MemoryStore::default());
-        let book = TimerBook::open(store.clone(), "phone".to_string()).unwrap();
+        let book = TimerBook::alone(store.clone(), "phone");
         let eggs = book.add_timer("Eggs".to_string(), 420, 1.0).unwrap();
         store
             .put("changes:zzz".to_string(), b"not json".to_vec())
@@ -156,7 +210,7 @@ mod tests {
             .put("changes:zzzz".to_string(), br#"{"format":99}"#.to_vec())
             .unwrap();
 
-        let reopened = TimerBook::open(store, "phone".to_string()).unwrap();
+        let reopened = TimerBook::alone(store, "phone");
         assert_eq!(reopened.timers(), vec![eggs]);
         assert_eq!(reopened.unreadable_saves(), 2);
     }
@@ -164,7 +218,7 @@ mod tests {
     #[test]
     fn a_timer_moved_into_a_set_with_its_own_sound_keeps_both_after_reopening_the_app() {
         let store = Arc::new(MemoryStore::default());
-        let book = TimerBook::open(store.clone(), "phone".to_string()).unwrap();
+        let book = TimerBook::alone(store.clone(), "phone");
         let eggs = book.add_timer("Eggs".to_string(), 420, 1.0).unwrap();
         let edited = book
             .edit_timer(
@@ -179,13 +233,13 @@ mod tests {
             )
             .unwrap();
 
-        let reopened = TimerBook::open(store, "phone".to_string()).unwrap();
+        let reopened = TimerBook::alone(store, "phone");
         assert_eq!(reopened.timers(), vec![edited]);
     }
 
     #[test]
     fn editing_a_deleted_timer_says_it_was_deleted() {
-        let book = TimerBook::open(Arc::new(MemoryStore::default()), "phone".to_string()).unwrap();
+        let book = TimerBook::alone(Arc::new(MemoryStore::default()), "phone");
         let eggs = book.add_timer("Eggs".to_string(), 420, 1.0).unwrap();
         book.delete_timer(eggs.id.clone(), 2.0).unwrap();
         let error = book.edit_timer(eggs, 3.0).unwrap_err();
@@ -194,7 +248,7 @@ mod tests {
 
     #[test]
     fn a_timer_that_fails_to_save_is_not_shown_as_saved() {
-        let book = TimerBook::open(Arc::new(BrokenStore), "phone".to_string()).unwrap();
+        let book = TimerBook::alone(Arc::new(BrokenStore), "phone");
         let error = book.add_timer("Eggs".to_string(), 420, 1.0).unwrap_err();
         assert_eq!(
             error.to_string(),

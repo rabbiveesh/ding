@@ -81,6 +81,11 @@ impl Record for TimerDraft {
 }
 
 impl TimerDraft {
+    /// The set it is in, if any.
+    pub fn set_id(&self) -> Option<&String> {
+        self.set_id.as_ref()
+    }
+
     fn finish(self, id: String) -> Option<Timer> {
         Some(Timer {
             id,

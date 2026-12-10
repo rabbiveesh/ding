@@ -8,11 +8,13 @@ import app.ding.core.DingException
 import app.ding.core.RecentBook
 import app.ding.core.RunBook
 import app.ding.core.SetBook
+import app.ding.core.Sharing
 import app.ding.core.Syncer
 import app.ding.core.TimerBook
 import app.ding.data.DeviceId
 import app.ding.data.FileChangeStore
 import app.ding.data.PhoneStorage
+import app.ding.data.ViewerCache
 import app.ding.running.PhoneAlarms
 import app.ding.running.RingNotifications
 import app.ding.running.Rings
@@ -34,6 +36,7 @@ sealed interface OpenedBooks {
         val alarms: PhoneAlarms,
         val rings: Rings,
         val syncer: Syncer,
+        val sharing: Sharing,
         /** Takes in saves that sync put in storage. */
         val reload: () -> Unit
     ) : OpenedBooks
@@ -46,13 +49,14 @@ class DingApp :
     Configuration.Provider {
     /** Opened once, the first time it's needed, from device-protected storage (so also before the first unlock). */
     val books: OpenedBooks by lazy {
-        try {
+        val opened = try {
             val phone = FileChangeStore(PhoneStorage.changes(this))
             val store = SyncingChangeStore(phone) { SyncSchedule.soon(this) }
             val device = DeviceId.of(this)
-            val timers = TimerBook.open(store, device)
+            val sharing = Sharing.open(store, device)
+            val timers = TimerBook.open(store, device, sharing)
             val runs = RunBook.open(store, device)
-            val sets = SetBook.open(store, device, timers)
+            val sets = SetBook.open(sharing, timers)
             val alarms = AlarmBook.open(store, device, sets)
             val recents = RecentBook.open(store, device, runs, timers)
             val rings = Rings(this, runs, alarms)
@@ -64,6 +68,7 @@ class DingApp :
                 PhoneAlarms(alarms, rings),
                 rings,
                 Syncer(phone, device),
+                sharing,
                 reload = {
                     timers.reload()
                     runs.reload()
@@ -75,12 +80,37 @@ class DingApp :
         } catch (e: DingException) {
             OpenedBooks.Failed(e)
         }
+        // Who looked last: sign-in itself isn't readable before the phone's first unlock.
+        ViewerCache.read(this).let { viewAs(opened, it?.uid, it?.households.orEmpty()) }
+        opened
     }
 
     private val tookInCount = MutableStateFlow(0L)
 
     /** Ticks whenever saves from other devices have been taken in, so screens read again. */
     val tookInUpdates: StateFlow<Long> = tookInCount.asStateFlow()
+
+    /**
+     * Shows what the user [uid] sees: their sets and those of [households]; with nobody
+     * signed in, everything on the phone. Remembered for the next start.
+     */
+    fun viewAs(uid: String?, households: List<String>) {
+        ViewerCache.write(this, uid?.let { ViewerCache.Viewer(it, households) })
+        viewAs(books, uid, households)
+    }
+
+    private fun viewAs(opened: OpenedBooks, uid: String?, households: List<String>) {
+        val ready = opened as? OpenedBooks.Ready ?: return
+        try {
+            if (uid == null) {
+                ready.sharing.viewAsAnyone()
+            } else {
+                ready.sharing.viewAs(uid, households, System.currentTimeMillis().toDouble())
+            }
+        } catch (_: DingException) {
+            // This device's note of whose it is couldn't be stored; it is tried again next sync.
+        }
+    }
 
     /** Takes in what sync put in storage, then brings the phone and the screens in step. */
     fun tookIn() {

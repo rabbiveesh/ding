@@ -185,6 +185,11 @@ impl Record for RunDraft {
 }
 
 impl RunDraft {
+    /// The saved timer it is a run of, if any.
+    pub fn timer_id(&self) -> Option<&String> {
+        self.timer_id.as_ref()
+    }
+
     fn finish(self, id: String) -> Option<Run> {
         let planned_secs = self.planned_secs?;
         let started_at_ms = self.started_at_ms?;

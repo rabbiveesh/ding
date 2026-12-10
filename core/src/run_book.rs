@@ -294,7 +294,7 @@ mod tests {
         let store = Arc::new(MemoryStore::default());
         let book = RunBook::open(store.clone(), "phone".to_string()).unwrap();
         book.start_timer(eggs(), 0.0, 0).unwrap();
-        let timers = crate::TimerBook::open(store, "phone".to_string()).unwrap();
+        let timers = crate::TimerBook::alone(store, "phone");
         assert!(timers.timers().is_empty());
         assert_eq!(timers.unreadable_saves(), 0);
     }

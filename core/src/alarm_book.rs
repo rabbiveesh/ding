@@ -19,6 +19,7 @@ use crate::log::{edits_of, Log};
 use crate::ring::{ring_with, Ring, Sound};
 use crate::runs::Weekday;
 use crate::set_book::SetBook;
+use crate::sharing::{hidden_placed, made_by};
 use crate::store::ChangeStore;
 use crate::stored::{ALARMS, ALARMS_HERE};
 
@@ -107,8 +108,7 @@ impl AlarmBook {
     pub fn alarms(&self, now_ms: f64, time_zone: String) -> Vec<AlarmOnPhone> {
         let tz = zone(&time_zone);
         let here = self.here.read(alarms_here);
-        self.alarms
-            .read(alarms)
+        self.shown()
             .into_iter()
             .map(|alarm| {
                 let mine = here.get(&alarm.id).cloned().unwrap_or_default();
@@ -186,8 +186,7 @@ impl AlarmBook {
         let tz = zone(&time_zone);
         let here = self.here.read(alarms_here);
         let sets = self.sets.sets();
-        self.alarms
-            .read(alarms)
+        self.shown()
             .into_iter()
             .filter_map(|alarm| {
                 let mine = here.get(&alarm.id)?;
@@ -216,7 +215,7 @@ impl AlarmBook {
     pub fn skip_missed(&self, now_ms: f64, time_zone: String) -> Result<(), DingError> {
         let tz = zone(&time_zone);
         let here = self.here.read(alarms_here);
-        for alarm in self.alarms.read(alarms) {
+        for alarm in self.shown() {
             let Some(mine) = here.get(&alarm.id) else {
                 continue;
             };
@@ -239,6 +238,26 @@ impl AlarmBook {
 }
 
 impl AlarmBook {
+    /// The alarms the user sees (and that ring): not in a set hidden from them, nor moved
+    /// out of a shared set by the other person.
+    fn shown(&self) -> Vec<Alarm> {
+        let all = self.alarms.read(alarms);
+        let sharing = self.sets.sharing();
+        let Some(viewer) = sharing.viewer() else {
+            return all;
+        };
+        let (sets, hidden_sets) = sharing.set_view();
+        let placed = self
+            .alarms
+            .read(|changes| made_by(changes, |e| matches!(e, AlarmEdit::SetId(_))));
+        all.into_iter()
+            .filter(|a| {
+                let by = placed.get(&a.id).map(String::as_str);
+                !hidden_placed(a.set_id.as_deref(), by, &sets, &hidden_sets, &viewer)
+            })
+            .collect()
+    }
+
     fn save_here(&self, id: &str, edits: Vec<HereEdit>, at_ms: f64) -> Result<(), DingError> {
         self.here.save(at_ms, |_| {
             Ok((edits_of(id, edits.into_iter().map(Edit::Set)), ()))
@@ -263,8 +282,8 @@ mod tests {
     const UTC: &str = "UTC";
 
     fn open(store: Arc<MemoryStore>, device: &str) -> (Arc<SetBook>, Arc<AlarmBook>) {
-        let timers = TimerBook::open(store.clone(), device.to_string()).unwrap();
-        let sets = SetBook::open(store.clone(), device.to_string(), timers).unwrap();
+        let timers = TimerBook::alone(store.clone(), device);
+        let sets = SetBook::open(timers.sharing(), timers).unwrap();
         let alarms = AlarmBook::open(store, device.to_string(), sets.clone()).unwrap();
         (sets, alarms)
     }

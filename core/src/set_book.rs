@@ -10,8 +10,7 @@ use crate::ring::{ring_for, Ring, Sound, Vibration};
 use crate::sets::{
     set_clashes, set_edits, sets, sets_deleted_while_edited, Set, SetClash, SetEdit,
 };
-use crate::store::ChangeStore;
-use crate::stored::SETS;
+use crate::sharing::{made_by, Sharing};
 use crate::timer_book::TimerBook;
 
 /// Why a set can't be saved as it is.
@@ -36,59 +35,78 @@ impl UserFacing for SetError {
 /// This device's sets.
 #[derive(uniffi::Object)]
 pub struct SetBook {
-    log: Log<SetEdit>,
+    sharing: Arc<Sharing>,
     timers: Arc<TimerBook>,
 }
 
 #[uniffi::export]
 impl SetBook {
-    /// Reads the stored sets. `timers` are the saved timers whose rings it works out.
+    /// The sets, which `sharing` keeps (they decide what else its user sees). `timers` are
+    /// the saved timers whose rings it works out.
     #[uniffi::constructor]
-    pub fn open(
-        store: Arc<dyn ChangeStore>,
-        device: String,
-        timers: Arc<TimerBook>,
-    ) -> Result<Arc<Self>, DingError> {
-        Ok(Arc::new(SetBook {
-            log: Log::open(store, SETS, device)?,
-            timers,
-        }))
+    pub fn open(sharing: Arc<Sharing>, timers: Arc<TimerBook>) -> Result<Arc<Self>, DingError> {
+        Ok(Arc::new(SetBook { sharing, timers }))
     }
 
     /// How many stored saves of sets this app couldn't read.
     pub fn unreadable_saves(&self) -> u32 {
-        self.log.unreadable()
+        self.log().unreadable()
     }
 
     /// Takes in saves that arrived in storage from elsewhere (through sync).
     pub fn reload(&self) -> Result<(), DingError> {
-        self.log.reload()
+        self.sharing.reload()
     }
 
     /// Sets changed in the same way on two phones that hadn't seen each other's change.
     pub fn clashes(&self) -> Vec<SetClash> {
-        self.log.read(set_clashes)
+        self.log().read(set_clashes)
     }
 
     /// Sets deleted on one phone while another was still changing them, as they were:
     /// the user decides whether they stay deleted.
     pub fn deleted_while_edited(&self) -> Vec<Set> {
-        self.log.read(sets_deleted_while_edited)
+        self.log().read(sets_deleted_while_edited)
     }
 
     /// Settles a clash on the version `change_id` made.
     pub fn settle(&self, change_id: String, at_ms: f64) -> Result<(), DingError> {
-        self.log.settle(&change_id, at_ms)
+        self.log().settle(&change_id, at_ms)
     }
 
     /// Brings back a set that was deleted while it was being changed elsewhere.
     pub fn restore(&self, set_id: String, at_ms: f64) -> Result<(), DingError> {
-        self.log.restore(&set_id, at_ms)
+        self.log().restore(&set_id, at_ms)
     }
 
-    /// The sets, by name.
+    /// The sets the user sees, by name.
     pub fn sets(&self) -> Vec<Set> {
-        self.log.read(sets)
+        let (_, hidden) = self.sharing.set_view();
+        self.log()
+            .read(sets)
+            .into_iter()
+            .filter(|s| !hidden.contains(&s.id))
+            .collect()
+    }
+
+    /// Shares a set with `household`, or (none) takes it back to private, along with its
+    /// timers and alarms. The other person's run history of them is theirs to keep.
+    pub fn share(
+        &self,
+        set_id: String,
+        household: Option<String>,
+        at_ms: f64,
+    ) -> Result<(), DingError> {
+        self.log().save(at_ms, |changes| {
+            sets(changes)
+                .into_iter()
+                .find(|s| s.id == set_id)
+                .ok_or_else(|| SetError::Gone(set_id.clone()))?;
+            Ok((
+                edits_of(&set_id, [Edit::Set(SetEdit::Household(household))]),
+                (),
+            ))
+        })
     }
 
     /// Saves a new set.
@@ -104,8 +122,9 @@ impl SetBook {
             name,
             sound,
             vibration,
+            household: None,
         })?;
-        self.log.save(at_ms, |_| {
+        self.log().save(at_ms, |_| {
             Ok((edits_of(&set.id, set_edits(None, &set)), ()))
         })?;
         Ok(set)
@@ -114,7 +133,7 @@ impl SetBook {
     /// Saves changes to a set, recording only the fields that changed.
     pub fn edit_set(&self, set: Set, at_ms: f64) -> Result<Set, DingError> {
         let set = checked(set)?;
-        self.log.save(at_ms, |changes| {
+        self.log().save(at_ms, |changes| {
             let before = sets(changes)
                 .into_iter()
                 .find(|s| s.id == set.id)
@@ -124,9 +143,31 @@ impl SetBook {
         Ok(set)
     }
 
+    /// Before the user leaves `household`: the sets they made that are shared there are taken
+    /// back to private, so they stay with them; the other person's stay with the other person.
+    pub fn take_back_own(&self, household: String, at_ms: f64) -> Result<(), DingError> {
+        let Some(viewer) = self.sharing.viewer() else {
+            return Ok(());
+        };
+        self.log().save(at_ms, |changes| {
+            let made_by = made_by(changes, |_| false);
+            let edits = sets(changes)
+                .into_iter()
+                .filter(|s| s.household.as_ref() == Some(&household))
+                .filter(|s| {
+                    made_by
+                        .get(&s.id)
+                        .is_some_and(|d| viewer.devices.contains(d))
+                })
+                .flat_map(|s| edits_of(&s.id, [Edit::Set(SetEdit::Household(None))]))
+                .collect();
+            Ok((edits, ()))
+        })
+    }
+
     /// Deletes a set. Its timers stay, in no set.
     pub fn delete_set(&self, id: String, at_ms: f64) -> Result<(), DingError> {
-        self.log
+        self.log()
             .save(at_ms, |_| Ok((edits_of(&id, [Edit::Deleted(true)]), ())))
     }
 
@@ -134,6 +175,17 @@ impl SetBook {
     /// one-off (no timer id) rings with the phone's alarm sound.
     pub fn ring_for(&self, timer_id: Option<String>) -> Ring {
         ring_for(timer_id.as_deref(), &self.timers.timers(), &self.sets())
+    }
+}
+
+impl SetBook {
+    /// Who looks at the sets, and so at their timers and alarms.
+    pub(crate) fn sharing(&self) -> &Arc<Sharing> {
+        &self.sharing
+    }
+
+    fn log(&self) -> &Log<SetEdit> {
+        &self.sharing.sets
     }
 }
 
@@ -152,8 +204,8 @@ mod tests {
     use crate::timers::Timer;
 
     fn open(store: Arc<MemoryStore>) -> (Arc<TimerBook>, Arc<SetBook>) {
-        let timers = TimerBook::open(store.clone(), "phone".to_string()).unwrap();
-        let sets = SetBook::open(store, "phone".to_string(), timers.clone()).unwrap();
+        let timers = TimerBook::alone(store.clone(), "phone");
+        let sets = SetBook::open(timers.sharing(), timers.clone()).unwrap();
         (timers, sets)
     }
 

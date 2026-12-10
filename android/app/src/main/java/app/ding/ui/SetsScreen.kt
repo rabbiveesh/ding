@@ -18,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -33,14 +34,17 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.ding.R
 import app.ding.core.DingException
+import app.ding.core.Kind
 import app.ding.core.Set
 import app.ding.core.SetBook
 import app.ding.core.SetClash
 import app.ding.core.SetVersion
+import app.ding.core.Sharing
 import app.ding.core.Sound
 import app.ding.core.Vibration
 import app.ding.core.vibrations
@@ -52,7 +56,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /** The sets screen's state. */
-class SetsViewModel(private val book: SetBook, tookIn: Flow<Long>) : ViewModel() {
+class SetsViewModel(private val book: SetBook, private val sharing: Sharing, tookIn: Flow<Long>) : ViewModel() {
     private val _sets = MutableStateFlow(book.sets())
     val sets: StateFlow<List<Set>> = _sets.asStateFlow()
 
@@ -69,7 +73,27 @@ class SetsViewModel(private val book: SetBook, tookIn: Flow<Long>) : ViewModel()
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
 
-    fun add(name: String, sound: Sound, vibration: Vibration) = edit { book.addSet(name, sound, vibration, now()) }
+    /** The household sets can be shared with, if the user is in one. */
+    val household: String? get() = sharing.households().firstOrNull()
+
+    private val _news = MutableStateFlow(emptySet<String>())
+
+    /** Sets the other person added or changed since the user last looked. */
+    val news: StateFlow<kotlin.collections.Set<String>> = _news.asStateFlow()
+
+    /** The user is looking: what's new is marked, and counts as seen. */
+    fun lookedAt() {
+        try {
+            _news.value += sharing.takeNews(Kind.SETS)
+        } catch (_: DingException) {
+            // Only the marks are lost.
+        }
+    }
+
+    fun add(name: String, sound: Sound, vibration: Vibration, shared: Boolean) = edit {
+        val set = book.addSet(name, sound, vibration, now())
+        if (shared) book.share(set.id, household, now())
+    }
 
     fun save(set: Set) = edit { book.editSet(set, now()) }
 
@@ -100,7 +124,12 @@ class SetsViewModel(private val book: SetBook, tookIn: Flow<Long>) : ViewModel()
     private fun now() = System.currentTimeMillis().toDouble()
 
     init {
-        viewModelScope.launch { tookIn.collect { read() } }
+        viewModelScope.launch {
+            tookIn.collect {
+                read()
+                lookedAt()
+            }
+        }
     }
 }
 
@@ -111,6 +140,11 @@ fun SetsScreen(viewModel: SetsViewModel, onBack: () -> Unit) {
     val error by viewModel.error.collectAsStateWithLifecycle()
     val clashes by viewModel.clashes.collectAsStateWithLifecycle()
     val deletedWhileEdited by viewModel.deletedWhileEdited.collectAsStateWithLifecycle()
+    val news by viewModel.news.collectAsStateWithLifecycle()
+    LifecycleResumeEffect(Unit) {
+        viewModel.lookedAt()
+        onPauseOrDispose { }
+    }
     val context = LocalContext.current
     var editing by remember { mutableStateOf<SetEditing?>(null) }
     var picking by remember { mutableStateOf<SetClash?>(null) }
@@ -150,9 +184,11 @@ fun SetsScreen(viewModel: SetsViewModel, onBack: () -> Unit) {
                                     stringResource(set.vibration.title())
                                 )
                             )
+                            if (set.household != null) Text(stringResource(R.string.shared))
                             clashes.firstOrNull { it.setId == set.id }?.let { clash ->
                                 VersionsMarker { picking = clash }
                             }
+                            if (set.id in news) NewMark()
                         }
                     }
                 )
@@ -178,8 +214,9 @@ fun SetsScreen(viewModel: SetsViewModel, onBack: () -> Unit) {
         null -> Unit
         SetEditing.New -> SetEditor(
             existing = null,
-            onSave = { name, sound, vibration ->
-                viewModel.add(name, sound, vibration)
+            canShare = viewModel.household != null,
+            onSave = { name, sound, vibration, shared ->
+                viewModel.add(name, sound, vibration, shared)
                 editing = null
             },
             onDelete = null,
@@ -187,8 +224,10 @@ fun SetsScreen(viewModel: SetsViewModel, onBack: () -> Unit) {
         )
         is SetEditing.Existing -> SetEditor(
             existing = what.set,
-            onSave = { name, sound, vibration ->
-                viewModel.save(what.set.copy(name = name, sound = sound, vibration = vibration))
+            canShare = viewModel.household != null || what.set.household != null,
+            onSave = { name, sound, vibration, shared ->
+                val household = if (shared) what.set.household ?: viewModel.household else null
+                viewModel.save(what.set.copy(name = name, sound = sound, vibration = vibration, household = household))
                 editing = null
             },
             onDelete = {
@@ -211,7 +250,8 @@ private sealed interface SetEditing {
 @Composable
 private fun SetEditor(
     existing: Set?,
-    onSave: (String, Sound, Vibration) -> Unit,
+    canShare: Boolean,
+    onSave: (String, Sound, Vibration, Boolean) -> Unit,
     onDelete: (() -> Unit)?,
     onDismiss: () -> Unit
 ) {
@@ -220,6 +260,7 @@ private fun SetEditor(
     var sound by remember { mutableStateOf(existing?.sound ?: Sound.PhoneAlarm) }
     var vibration by rememberSaveable { mutableStateOf(existing?.vibration ?: Vibration.STANDARD) }
     var pickingSound by remember { mutableStateOf(false) }
+    var shared by rememberSaveable { mutableStateOf(existing?.household != null) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(if (existing == null) R.string.new_set else R.string.edit_set)) },
@@ -245,6 +286,13 @@ private fun SetEditor(
                         headlineContent = { Text(stringResource(option.title())) }
                     )
                 }
+                if (canShare) {
+                    ListItem(
+                        modifier = Modifier.clickable { shared = !shared },
+                        headlineContent = { Text(stringResource(R.string.share_set)) },
+                        trailingContent = { Switch(checked = shared, onCheckedChange = { shared = it }) }
+                    )
+                }
                 if (onDelete != null) {
                     TextButton(onClick = onDelete, modifier = Modifier.align(Alignment.End)) {
                         Text(stringResource(R.string.delete_set), color = MaterialTheme.colorScheme.error)
@@ -253,7 +301,7 @@ private fun SetEditor(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(name, sound, vibration) }) {
+            TextButton(onClick = { onSave(name, sound, vibration, shared) }) {
                 Text(stringResource(R.string.save_timer))
             }
         },

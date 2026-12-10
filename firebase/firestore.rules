@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// Ding's cloud: each user reaches only their own data (and, later, their households').
+// Ding's cloud: each user reaches only their own data and their households'.
 // The project is on the free Spark plan; these rules protect its shared daily quota.
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -13,7 +13,9 @@ service cloud.firestore {
         // Uploads in any hour.
         'writesPerHour': 120,
         // One upload (a Firestore document holds at most 1 MiB).
-        'uploadBytes': 1000000
+        'uploadBytes': 1000000,
+        // People in a household.
+        'householdSize': 2
       };
     }
 
@@ -21,10 +23,35 @@ service cloud.firestore {
       return request.auth != null && request.auth.uid == uid;
     }
 
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    // The signed-in user's email, as invites are addressed (lower case).
+    function myEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    function household(hid) {
+      return get(/databases/$(database)/documents/households/$(hid)).data;
+    }
+
+    function isMember(hid) {
+      return signedIn() && request.auth.uid in household(hid).members;
+    }
+
     // ---- Usage: every upload raises its uploader's counter in the same write. ----
 
     function usagePath() {
       return /databases/$(database)/documents/usage/$(request.auth.uid);
+    }
+
+    // The write `id` (a household or an invite) was counted as one of the user's uploads in
+    // the hour, costing no bytes.
+    function countsAsWrite(id) {
+      let before = exists(usagePath()) ? get(usagePath()).data.bytes : 0;
+      let after = getAfter(usagePath()).data;
+      return after.bytes == before && after.last == id;
     }
 
     // The upload `id` of `size` bytes raised the uploader's usage by exactly its size, and
@@ -49,7 +76,7 @@ service cloud.firestore {
         && after.writes == before.writes + 1;
       return after.keys().hasOnly(['bytes', 'last', 'windowStart', 'writes'])
         && after.bytes is int
-        && after.bytes > beforeBytes
+        && after.bytes >= beforeBytes
         && after.bytes <= limits().bytes
         && after.last is string
         && after.writes <= limits().writesPerHour
@@ -77,6 +104,67 @@ service cloud.firestore {
     match /users/{uid}/bundles/{id} {
       allow read: if isUser(uid);
       allow create: if isUser(uid) && validBundle(id);
+    }
+
+    // ---- Households: sets shared between people, who join by email invite. ----
+
+    match /households/{hid} {
+      allow read: if signedIn() && request.auth.uid in resource.data.members;
+
+      // Starting one: the user alone in it.
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['members', 'emails'])
+        && request.resource.data.members == [request.auth.uid]
+        && request.resource.data.emails == {(request.auth.uid): myEmail()}
+        && countsAsWrite(hid);
+
+      // Joining with an invite to it, or leaving it: each person adds or removes only
+      // themselves (and their email).
+      allow update: if signedIn()
+        && request.resource.data.keys().hasOnly(['members', 'emails'])
+        && request.resource.data.emails.diff(resource.data.emails).affectedKeys()
+          .hasOnly([request.auth.uid])
+        && (joins(hid) || leaves());
+
+      match /bundles/{id} {
+        allow read: if isMember(hid);
+        allow create: if isMember(hid) && validBundle(id);
+      }
+    }
+
+    function joins(hid) {
+      let after = request.resource.data;
+      let invite = /databases/$(database)/documents/invites/$(myEmail());
+      return !(request.auth.uid in resource.data.members)
+        && after.members == resource.data.members.concat([request.auth.uid])
+        && after.members.size() <= limits().householdSize
+        && after.emails[request.auth.uid] == myEmail()
+        && exists(invite)
+        && get(invite).data.household == hid;
+    }
+
+    function leaves() {
+      let after = request.resource.data;
+      return request.auth.uid in resource.data.members
+        && !(request.auth.uid in after.members)
+        && resource.data.members.hasAll(after.members)
+        && after.members.size() == resource.data.members.size() - 1
+        && !(request.auth.uid in after.emails);
+    }
+
+    // An invite to join a household, addressed by the invitee's email (lower case). One
+    // waits per person at a time.
+    match /invites/{email} {
+      allow read: if signedIn() && (email == myEmail() || resource.data.from == request.auth.uid);
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['household', 'from', 'fromEmail'])
+        && request.resource.data.from == request.auth.uid
+        && request.resource.data.fromEmail == myEmail()
+        && email != myEmail()
+        && email == email.lower()
+        && isMember(request.resource.data.household)
+        && countsAsWrite(email);
+      allow delete: if signedIn() && (email == myEmail() || resource.data.from == request.auth.uid);
     }
   }
 }

@@ -8,6 +8,11 @@ import {
 } from '@firebase/rules-unit-testing';
 import {
   Bytes,
+  arrayRemove,
+  arrayUnion,
+  deleteField,
+  updateDoc,
+  writeBatch,
   Timestamp,
   doc,
   getDoc,
@@ -26,15 +31,16 @@ after(() => env.cleanup());
 
 beforeEach(() => env.clearFirestore());
 
-const db = (uid) => env.authenticatedContext(uid).firestore();
+const db = (uid) => env.authenticatedContext(uid, { email: `${uid}@example.com` }).firestore();
 
 const bytes = (n) => Bytes.fromUint8Array(new Uint8Array(n).fill(7));
 
 /**
- * Uploads a bundle the way the app does: the bundle and its usage raise in one write,
- * counted in the current window; if that is refused, once more as a new window's first.
+ * A write counted as one of the user's uploads, the way the app does it: `write(tx)` and
+ * the usage raise in one transaction, counted in the current window; if that is refused,
+ * once more as a new window's first.
  */
-async function upload(firestore, uid, id, size, { raiseBy = size, last = id, space = `users/${uid}` } = {}) {
+async function counted(firestore, uid, last, raiseBy, write) {
   const attempt = (newWindow) =>
     runTransaction(firestore, async (tx) => {
       const usage = doc(firestore, 'usage', uid);
@@ -46,17 +52,20 @@ async function upload(firestore, uid, id, size, { raiseBy = size, last = id, spa
         windowStart: fresh ? serverTimestamp() : now.windowStart,
         writes: fresh ? 1 : now.writes + 1,
       });
-      tx.set(doc(firestore, `${space}/bundles/${id}`), {
-        data: bytes(size),
-        at: serverTimestamp(),
-        by: uid,
-      });
+      write(tx);
     });
   try {
     await attempt(false);
   } catch {
     await attempt(true);
   }
+}
+
+/** Uploads a bundle the way the app does. */
+function upload(firestore, uid, id, size, { raiseBy = size, last = id, space = `users/${uid}` } = {}) {
+  return counted(firestore, uid, last, raiseBy, (tx) =>
+    tx.set(doc(firestore, `${space}/bundles/${id}`), { data: bytes(size), at: serverTimestamp(), by: uid }),
+  );
 }
 
 /** Sets a user's usage counter directly, as if they had uploaded before. */
@@ -141,5 +150,97 @@ describe('limits', () => {
     await assertFails(setDoc(doc(alice, 'usage/alice'), { bytes: 0, last: 'x', windowStart: serverTimestamp(), writes: 1 }));
     await assertFails(deleteDoc(doc(alice, 'usage/alice')));
     await assertFails(getDoc(doc(db('bob'), 'usage/alice')));
+  });
+});
+
+describe('households', () => {
+  /** `uid` starts the household `hid`, as the app does. */
+  const start = (uid, hid) => {
+    const firestore = db(uid);
+    return counted(firestore, uid, hid, 0, (tx) =>
+      tx.set(doc(firestore, 'households', hid), { members: [uid], emails: { [uid]: `${uid}@example.com` } }),
+    );
+  };
+
+  /** `uid`, in `hid`, invites `email`. */
+  const invite = (uid, hid, email) => {
+    const firestore = db(uid);
+    return counted(firestore, uid, email, 0, (tx) =>
+      tx.set(doc(firestore, 'invites', email), { household: hid, from: uid, fromEmail: `${uid}@example.com` }),
+    );
+  };
+
+  /** `uid` joins `hid` with the invite to their email, as the app does. */
+  const join = (uid, hid) => {
+    const firestore = db(uid);
+    const batch = writeBatch(firestore);
+    batch.update(doc(firestore, 'households', hid), {
+      members: arrayUnion(uid),
+      [`emails.${uid}`]: `${uid}@example.com`,
+    });
+    batch.delete(doc(firestore, 'invites', `${uid}@example.com`));
+    return batch.commit();
+  };
+
+  test('someone invited by email joins, and then both share saves', async () => {
+    await assertSucceeds(start('alice', 'h1'));
+    await assertSucceeds(invite('alice', 'h1', 'bob@example.com'));
+    await assertSucceeds(getDoc(doc(db('bob'), 'invites/bob@example.com')));
+    await assertSucceeds(join('bob', 'h1'));
+    await assertSucceeds(upload(db('alice'), 'alice', 'b1', 100, { space: 'households/h1' }));
+    await assertSucceeds(getDoc(doc(db('bob'), 'households/h1/bundles/b1')));
+    await assertSucceeds(upload(db('bob'), 'bob', 'b2', 100, { space: 'households/h1' }));
+  });
+
+  test("outsiders can't see a household, its saves or its invites, nor join uninvited", async () => {
+    await start('alice', 'h1');
+    await upload(db('alice'), 'alice', 'b1', 100, { space: 'households/h1' });
+    await invite('alice', 'h1', 'bob@example.com');
+    await assertFails(getDoc(doc(db('eve'), 'households/h1')));
+    await assertFails(getDoc(doc(db('eve'), 'households/h1/bundles/b1')));
+    await assertFails(getDoc(doc(db('eve'), 'invites/bob@example.com')));
+    await assertFails(upload(db('eve'), 'eve', 'b2', 100, { space: 'households/h1' }));
+    await assertFails(
+      updateDoc(doc(db('eve'), 'households/h1'), { members: arrayUnion('eve'), 'emails.eve': 'eve@example.com' }),
+    );
+  });
+
+  test("an invite to one household doesn't let anyone into another", async () => {
+    await start('alice', 'h1');
+    await start('carol', 'h2');
+    await invite('alice', 'h1', 'bob@example.com');
+    await assertFails(join('bob', 'h2'));
+  });
+
+  test('only members invite, and nobody invites themselves', async () => {
+    await start('alice', 'h1');
+    await assertFails(invite('eve', 'h1', 'bob@example.com'));
+    await assertFails(invite('alice', 'h1', 'alice@example.com'));
+  });
+
+  test('a household of two is full', async () => {
+    await start('alice', 'h1');
+    await invite('alice', 'h1', 'bob@example.com');
+    await join('bob', 'h1');
+    await invite('alice', 'h1', 'carol@example.com');
+    await assertFails(join('carol', 'h1'));
+  });
+
+  test('people leave on their own, and nobody removes anyone else', async () => {
+    await start('alice', 'h1');
+    await invite('alice', 'h1', 'bob@example.com');
+    await join('bob', 'h1');
+    await assertFails(
+      updateDoc(doc(db('alice'), 'households/h1'), { members: arrayRemove('bob'), 'emails.bob': deleteField() }),
+    );
+    await assertSucceeds(
+      updateDoc(doc(db('bob'), 'households/h1'), { members: arrayRemove('bob'), 'emails.bob': deleteField() }),
+    );
+    await assertFails(getDoc(doc(db('bob'), 'households/h1/bundles/x')));
+  });
+
+  test('starting households and inviting count against the hourly limit', async () => {
+    await usageIs('alice', { bytes: 100, last: 'x', windowStart: Timestamp.now(), writes: 120 });
+    await assertFails(start('alice', 'h1'));
   });
 });

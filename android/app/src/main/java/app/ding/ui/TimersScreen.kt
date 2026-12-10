@@ -65,8 +65,11 @@ fun TimersScreen(viewModel: TimersViewModel, onOpenSets: () -> Unit, onOpenAlarm
     var picking by remember { mutableStateOf<TimerClash?>(null) }
     var naming by remember { mutableStateOf<Recent?>(null) }
     var editing by remember { mutableStateOf<Timer?>(null) }
+    val news by viewModel.news.collectAsStateWithLifecycle()
+    val elsewhereNews by viewModel.elsewhereNews.collectAsStateWithLifecycle()
     LifecycleResumeEffect(Unit) {
         viewModel.refreshSets()
+        viewModel.lookedAt()
         onPauseOrDispose { }
     }
     Scaffold(
@@ -74,8 +77,12 @@ fun TimersScreen(viewModel: TimersViewModel, onOpenSets: () -> Unit, onOpenAlarm
             TopAppBar(
                 title = { Text(stringResource(R.string.app_name)) },
                 actions = {
-                    TextButton(onClick = onOpenAlarms) { Text(stringResource(R.string.alarms)) }
-                    TextButton(onClick = onOpenSets) { Text(stringResource(R.string.sets)) }
+                    TextButton(onClick = onOpenAlarms) {
+                        Text(withNewMark(stringResource(R.string.alarms), elsewhereNews.second))
+                    }
+                    TextButton(onClick = onOpenSets) {
+                        Text(withNewMark(stringResource(R.string.sets), elsewhereNews.first))
+                    }
                     TextButton(onClick = onOpenSync) { Text(stringResource(R.string.sync)) }
                 }
             )
@@ -126,6 +133,7 @@ fun TimersScreen(viewModel: TimersViewModel, onOpenSets: () -> Unit, onOpenAlarm
                     SavedTimer(
                         timer,
                         clash = clashes.firstOrNull { it.timerId == timer.id },
+                        isNew = timer.id in news,
                         onStart = { viewModel.start(timer) },
                         onEdit = { editing = timer },
                         onPickVersion = { picking = it }
@@ -293,6 +301,7 @@ private fun countdown(endsAtMs: Double): String {
 private fun SavedTimer(
     timer: Timer,
     clash: TimerClash?,
+    isNew: Boolean,
     onStart: () -> Unit,
     onEdit: () -> Unit,
     onPickVersion: (TimerClash) -> Unit
@@ -303,6 +312,7 @@ private fun SavedTimer(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(formatDuration(timer.durationSecs))
                 clash?.let { VersionsMarker { onPickVersion(it) } }
+                if (isNew) NewMark()
             }
         },
         trailingContent = { TextButton(onClick = onEdit) { Text(stringResource(R.string.edit)) } }
