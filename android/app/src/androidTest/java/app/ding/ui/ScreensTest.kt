@@ -1,7 +1,6 @@
 package app.ding.ui
 
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -60,12 +59,15 @@ class ScreensTest {
         compose.onNodeWithText("4").performClick()
         compose.onNodeWithText(context.resources.getQuantityString(R.plurals.start_minutes, 4, 4)).performClick()
 
-        compose.onNodeWithText(context.getString(R.string.add_minute)).assertIsDisplayed()
+        // The emulator's screen is small, so the running card may sit below the fold.
+        compose.onNodeWithText(context.getString(R.string.add_minute)).assertExists()
         assertEquals(listOf(240u), phone.running.running().map { it.durationSecs })
     }
 
     @Test
     fun opening_a_set_shows_its_alarms_and_timers() {
+        // The first set is open when the tab opens, so Bread comes second.
+        phone.sets.addSet("Apples", Sound.PhoneAlarm, Vibration.STANDARD, now())
         val bread = phone.sets.addSet("Bread", Sound.PhoneAlarm, Vibration.STANDARD, now())
         phone.timers.addTimer("Rise", 3600u, bread.id, now())
         phone.alarms.add("Feed the starter", SEVEN_AM, emptyList(), bread.id, null)
@@ -74,17 +76,16 @@ class ScreensTest {
         compose.onNodeWithText("Rise").assertDoesNotExist()
         compose.onNodeWithText("Bread", substring = true).performClick()
 
-        compose.onNodeWithText("Rise").assertIsDisplayed()
-        compose.onNodeWithText(formatTimeOfDay(SEVEN_AM)).assertIsDisplayed()
+        compose.onNodeWithText("Rise").assertExists()
+        compose.onNodeWithText(formatTimeOfDay(SEVEN_AM)).assertExists()
     }
 
     @Test
     fun run_all_in_order_starts_the_first_step_and_queues_the_rest() {
         val bread = phone.sets.addSet("Bread", Sound.PhoneAlarm, Vibration.STANDARD, now())
         listOf("3 Bake", "1 Mix", "2 Rise").forEach { phone.timers.addTimer(it, 600u, bread.id, now()) }
-        showSets()
+        showSets() // The only set is open when the tab opens.
 
-        compose.onNodeWithText("Bread", substring = true).performClick()
         compose.onNodeWithText(context.getString(R.string.run_in_order)).performClick()
 
         assertEquals(listOf("1 Mix"), phone.running.running().map { it.name })
@@ -95,9 +96,8 @@ class ScreensTest {
     fun dragging_a_step_below_another_makes_it_run_after_it() {
         val bread = phone.sets.addSet("Bread", Sound.PhoneAlarm, Vibration.STANDARD, now())
         listOf("Mix", "Rise").forEach { phone.timers.addTimer(it, 600u, bread.id, now()) }
-        showSets()
+        showSets() // The only set is open when the tab opens.
 
-        compose.onNodeWithText("Bread", substring = true).performClick()
         compose.onNodeWithContentDescription(context.getString(R.string.move_named, "Mix")).performTouchInput {
             down(center)
             repeat(10) { moveBy(Offset(0f, 15.dp.toPx())) }
