@@ -115,6 +115,7 @@ mod tests {
             set_id: None,
             sound: None,
             pinned,
+            position: None,
         }
     }
 

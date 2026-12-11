@@ -19,8 +19,11 @@ coroutinesPlayServices = "1.11.0"
 androidxTestJunit = "1.3.0"
 media3 = "1.11.1"
 androidxTestRunner = "1.7.0"
+reorderable = "3.1.0"
 
 [libraries]
+# Drag to reorder in a plain Column (a set's timers, inside the sets list).
+reorderable = { module = "sh.calvin.reorderable:reorderable", version.ref = "reorderable" }
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
 androidx-lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }

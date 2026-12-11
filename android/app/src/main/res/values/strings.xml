@@ -146,6 +146,8 @@
     <string name="add_timer">+ Timer</string>
     <string name="add_alarm">+ Alarm</string>
     <string name="start_named">Start %1$s</string>
+    <string name="move_named">Move %1$s up or down</string>
+    <string name="place_in_order">step %1$d</string>
     <!-- A set's timers as a series of steps -->
     <string name="run_in_order">Run all in order</string>
     <string name="up_next">Up next</string>

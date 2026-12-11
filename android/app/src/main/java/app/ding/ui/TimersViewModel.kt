@@ -133,6 +133,9 @@ class TimersViewModel(
     /** Runs [timers] one after another, each starting when the one before it ends. */
     fun startSeries(timers: List<Timer>) = edit { runs.startSeries(timers) }
 
+    /** Saves [ids] as the order their timers are shown and run in. */
+    fun reorder(ids: List<String>) = edit { book.reorder(ids, now()) }
+
     /** Calls off the steps of series that haven't started yet. */
     fun callOffWaiting() = edit { waiting.value.forEach { runs.stop(it.runId) } }
 

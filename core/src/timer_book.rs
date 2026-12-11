@@ -102,6 +102,7 @@ impl TimerBook {
             set_id,
             sound: None,
             pinned: false,
+            position: None,
         })?;
         self.log.save(at_ms, |_| {
             Ok((edits_of(&timer.id, timer_edits(None, &timer)), ()))
@@ -121,6 +122,26 @@ impl TimerBook {
             Ok((edits_of(&timer.id, timer_edits(Some(&before), &timer)), ()))
         })?;
         Ok(timer)
+    }
+
+    /// Puts timers in the order of `ids` (a set's timers, as the user arranged them), saving
+    /// only the positions that changed.
+    pub fn reorder(&self, ids: Vec<String>, at_ms: f64) -> Result<(), DingError> {
+        self.log.save(at_ms, |changes| {
+            let now = timers(changes);
+            let edits = ids
+                .iter()
+                .enumerate()
+                .filter_map(|(n, id)| {
+                    let position = Some(u32::try_from(n).ok()?);
+                    let timer = now.iter().find(|t| &t.id == id)?;
+                    (timer.position != position)
+                        .then(|| edits_of(id, [Edit::Set(TimerEdit::Position(position))]))
+                })
+                .flatten()
+                .collect();
+            Ok((edits, ()))
+        })
     }
 
     /// Deletes a saved timer.
@@ -191,6 +212,72 @@ mod tests {
         let reopened = TimerBook::alone(store, "phone");
         assert_eq!(reopened.timers(), vec![bread.clone()]);
         assert_eq!(bread.set_id.as_deref(), Some("baking"));
+    }
+
+    fn names(book: &TimerBook) -> Vec<String> {
+        book.timers().into_iter().map(|t| t.name).collect()
+    }
+
+    fn bread_set(book: &TimerBook) -> Vec<Timer> {
+        ["Mix", "Rise", "Bake"]
+            .iter()
+            .map(|name| {
+                book.add_timer(name.to_string(), 60, Some("bread".to_string()), 1.0)
+                    .unwrap()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn timers_put_in_order_stay_in_that_order_after_reopening_the_app() {
+        let store = Arc::new(MemoryStore::default());
+        let book = TimerBook::alone(store.clone(), "phone");
+        let [mix, rise, bake] = <[Timer; 3]>::try_from(bread_set(&book)).unwrap();
+        assert_eq!(names(&book), ["Bake", "Mix", "Rise"]);
+
+        book.reorder(vec![mix.id, rise.id, bake.id], 2.0).unwrap();
+        let reopened = TimerBook::alone(store, "phone");
+        assert_eq!(names(&reopened), ["Mix", "Rise", "Bake"]);
+    }
+
+    #[test]
+    fn a_timer_added_to_an_ordered_set_comes_last() {
+        let book = TimerBook::alone(Arc::new(MemoryStore::default()), "phone");
+        let [mix, rise, bake] = <[Timer; 3]>::try_from(bread_set(&book)).unwrap();
+        book.reorder(vec![mix.id, rise.id, bake.id], 2.0).unwrap();
+        book.add_timer("Cool".to_string(), 60, Some("bread".to_string()), 3.0)
+            .unwrap();
+        assert_eq!(names(&book), ["Mix", "Rise", "Bake", "Cool"]);
+    }
+
+    #[test]
+    fn a_timer_moved_to_another_set_goes_to_the_end_of_it() {
+        let book = TimerBook::alone(Arc::new(MemoryStore::default()), "phone");
+        let [mix, rise, bake] = <[Timer; 3]>::try_from(bread_set(&book)).unwrap();
+        book.reorder(vec![mix.id.clone(), rise.id, bake.id], 2.0)
+            .unwrap();
+        let mix = book.timers().into_iter().find(|t| t.id == mix.id).unwrap();
+        book.edit_timer(
+            Timer {
+                set_id: Some("cake".to_string()),
+                ..mix
+            },
+            3.0,
+        )
+        .unwrap();
+        let moved = book.timers().into_iter().find(|t| t.name == "Mix").unwrap();
+        assert_eq!(moved.position, None);
+    }
+
+    #[test]
+    fn reordering_into_the_same_order_saves_nothing() {
+        let store = Arc::new(MemoryStore::default());
+        let book = TimerBook::alone(store.clone(), "phone");
+        let ids: Vec<String> = bread_set(&book).into_iter().map(|t| t.id).collect();
+        book.reorder(ids.clone(), 2.0).unwrap();
+        let saves = store.0.lock().unwrap().len();
+        book.reorder(ids, 3.0).unwrap();
+        assert_eq!(store.0.lock().unwrap().len(), saves);
     }
 
     #[test]

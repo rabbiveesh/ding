@@ -19,6 +19,9 @@ pub struct Timer {
     pub sound: Option<Sound>,
     /// Shown on the home screen widget.
     pub pinned: bool,
+    /// Where it comes in its set, once the user has put the set's timers in order; those
+    /// without one come after, by name.
+    pub position: Option<u32>,
 }
 
 /// One field of a timer, set to a new value.
@@ -30,6 +33,7 @@ pub enum TimerEdit {
     SetId(Option<String>),
     Sound(Option<Sound>),
     Pinned(bool),
+    Position(Option<u32>),
 }
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -40,6 +44,7 @@ pub enum TimerField {
     SetId,
     Sound,
     Pinned,
+    Position,
 }
 
 /// A change to a timer, as storage keeps it.
@@ -53,6 +58,7 @@ pub struct TimerDraft {
     set_id: Option<String>,
     sound: Option<Sound>,
     pinned: bool,
+    position: Option<u32>,
 }
 
 impl Record for TimerDraft {
@@ -66,6 +72,7 @@ impl Record for TimerDraft {
             TimerEdit::SetId(_) => TimerField::SetId,
             TimerEdit::Sound(_) => TimerField::Sound,
             TimerEdit::Pinned(_) => TimerField::Pinned,
+            TimerEdit::Position(_) => TimerField::Position,
         }
     }
 
@@ -76,6 +83,7 @@ impl Record for TimerDraft {
             TimerEdit::SetId(set_id) => self.set_id = set_id.clone(),
             TimerEdit::Sound(sound) => self.sound = sound.clone(),
             TimerEdit::Pinned(pinned) => self.pinned = *pinned,
+            TimerEdit::Position(position) => self.position = *position,
         }
     }
 }
@@ -99,19 +107,27 @@ impl TimerDraft {
             set_id: self.set_id,
             sound: self.sound,
             pinned: self.pinned,
+            position: self.position,
         })
     }
 }
 
-/// The saved timers the log adds up to, by name, numbers by their value ("2 Rise" before
-/// "10 Bake"), which is also the order a set's timers run in as a series.
+/// The saved timers the log adds up to, in the order the user put them (by position), then
+/// the rest by name, numbers by their value ("2 Rise" before "10 Bake"). This is also the
+/// order a set's timers run in as a series.
 pub fn timers(changes: &[TimerChange]) -> Vec<Timer> {
     let mut timers: Vec<Timer> = merge::<TimerDraft>(changes)
         .into_iter()
         .filter(|merged| !merged.deleted)
         .filter_map(|merged| merged.record.finish(merged.id))
         .collect();
-    timers.sort_by(|a, b| natord::compare(&a.name, &b.name).then_with(|| a.id.cmp(&b.id)));
+    timers.sort_by(|a, b| {
+        a.position
+            .unwrap_or(u32::MAX)
+            .cmp(&b.position.unwrap_or(u32::MAX))
+            .then_with(|| natord::compare(&a.name, &b.name))
+            .then_with(|| a.id.cmp(&b.id))
+    });
     timers
 }
 
@@ -218,6 +234,12 @@ pub fn timer_edits(before: Option<&Timer>, after: &Timer) -> Vec<Edit<TimerEdit>
     if before.map_or(after.pinned, |t| t.pinned != after.pinned) {
         edits.push(Edit::Set(TimerEdit::Pinned(after.pinned)));
     }
+    // A timer moved to another set goes to the end of it, not to its old place.
+    let moved = before.is_some_and(|t| t.set_id != after.set_id);
+    let position = if moved { None } else { after.position };
+    if before.map_or(position.is_some(), |t| t.position != position) {
+        edits.push(Edit::Set(TimerEdit::Position(position)));
+    }
     edits
 }
 
@@ -245,6 +267,7 @@ mod tests {
                 set_id: None,
                 sound: None,
                 pinned: false,
+                position: None,
             }]
         );
     }
@@ -330,6 +353,7 @@ mod tests {
             set_id: None,
             sound: None,
             pinned: false,
+            position: None,
         };
         assert_eq!(checked(timer("  ", 60)), Err(TimerError::NoName));
         assert_eq!(checked(timer("Tea", 0)), Err(TimerError::NoTime));

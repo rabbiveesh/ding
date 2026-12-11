@@ -40,6 +40,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -80,6 +81,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import sh.calvin.reorderable.ReorderableColumn
 
 /** The sets' state. */
 class SetsViewModel(private val book: SetBook, private val sharing: Sharing, tookIn: Flow<Long>) : ViewModel() {
@@ -255,15 +257,29 @@ fun SetsScreen(setsModel: SetsViewModel, timersModel: TimersViewModel, alarmsMod
                             onRingHere = { alarmsModel.setRingHere(onPhone.alarm, it) }
                         )
                     }
-                    group.timers.forEach { timer ->
-                        TimerRow(
-                            timer,
-                            clash = timerClashes.firstOrNull { it.timerId == timer.id },
-                            isNew = timer.id in news,
-                            onPickVersion = { pickingTimer = it },
-                            onEdit = { editingTimer = TimerEditing.Existing(timer) },
-                            onStart = { timersModel.start(timer) }
-                        )
+                    // Shown in the order they run in; the drag handle moves one, and the new order is saved at once.
+                    var order by remember(group.timers) { mutableStateOf(group.timers) }
+                    ReorderableColumn(
+                        list = order,
+                        onSettle = { from, to ->
+                            order = order.toMutableList().apply { add(to, removeAt(from)) }
+                            timersModel.reorder(order.map { it.id })
+                        }
+                    ) { _, timer, isDragging ->
+                        key(timer.id) {
+                            ReorderableItem {
+                                TimerRow(
+                                    timer,
+                                    clash = timerClashes.firstOrNull { it.timerId == timer.id },
+                                    isNew = timer.id in news,
+                                    isDragging = isDragging,
+                                    handle = Modifier.draggableHandle(),
+                                    onPickVersion = { pickingTimer = it },
+                                    onEdit = { editingTimer = TimerEditing.Existing(timer) },
+                                    onStart = { timersModel.start(timer) }
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -290,8 +306,12 @@ fun SetsScreen(setsModel: SetsViewModel, timersModel: TimersViewModel, alarmsMod
             clash.versions,
             record = { it.timer },
             describe = { timer ->
-                listOfNotNull(timer.name, formatDuration(timer.durationSecs), sets.find { it.id == timer.setId }?.name)
-                    .joinToString(stringResource(R.string.list_separator))
+                listOfNotNull(
+                    timer.name,
+                    formatDuration(timer.durationSecs),
+                    sets.find { it.id == timer.setId }?.name,
+                    timer.position?.let { stringResource(R.string.place_in_order, it.toInt() + 1) }
+                ).joinToString(stringResource(R.string.list_separator))
             },
             onPick = {
                 timersModel.settle(it)
@@ -448,7 +468,7 @@ private fun SetSection(
         }
         AnimatedVisibility(isOpen) {
             Column(Modifier.padding(start = 38.dp, end = 16.dp, bottom = 14.dp)) {
-                // Steps run in the order shown: by name, numbers by value ("2 Rise" before "10 Bake").
+                // Steps run in the order shown, which the user sets by dragging.
                 if (group.timers.size > 1) {
                     Button(onClick = onRunInOrder, modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
                         Text(stringResource(R.string.run_in_order))
@@ -474,21 +494,36 @@ private fun SetSection(
     }
 }
 
-/** A saved timer inside its set: tap it to change it, or the play button to start it. */
+/**
+ * A saved timer inside its set: tap it to change it, the play button to start it, or drag [handle] to move it
+ * up or down the set's order.
+ */
 @Composable
 private fun TimerRow(
     timer: Timer,
     clash: TimerClash?,
     isNew: Boolean,
+    isDragging: Boolean,
+    handle: Modifier,
     onPickVersion: (TimerClash) -> Unit,
     onEdit: () -> Unit,
     onStart: () -> Unit
 ) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 60.dp).clickable(onClick = onEdit),
+        Modifier
+            .fillMaxWidth()
+            .background(if (isDragging) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface)
+            .heightIn(min = 60.dp)
+            .clickable(onClick = onEdit),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        Icon(
+            painterResource(R.drawable.ic_drag),
+            contentDescription = stringResource(R.string.move_named, timer.name),
+            modifier = handle.size(32.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         Column(Modifier.weight(1f)) {
             Text(timer.name, style = MaterialTheme.typography.titleMedium)
             clash?.let { VersionsMarker { onPickVersion(it) } }

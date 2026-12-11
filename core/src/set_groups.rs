@@ -79,6 +79,7 @@ mod tests {
             set_id: set_id.map(str::to_string),
             sound: None,
             pinned: false,
+            position: None,
         }
     }
 

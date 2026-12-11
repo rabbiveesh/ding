@@ -226,6 +226,7 @@ mod tests {
             set_id: None,
             sound: None,
             pinned: false,
+            position: None,
         }
     }
 
@@ -237,6 +238,7 @@ mod tests {
             set_id: Some("bread".to_string()),
             sound: None,
             pinned: false,
+            position: None,
         }
     }
 

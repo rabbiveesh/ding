@@ -333,6 +333,7 @@ mod tests {
             set_id: None,
             sound: None,
             pinned: false,
+            position: None,
         };
         let list = recents(
             &history,
