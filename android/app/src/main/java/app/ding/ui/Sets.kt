@@ -506,6 +506,7 @@ private fun AlarmRow(
     onRingHere: (Boolean) -> Unit
 ) {
     val context = LocalContext.current
+    val ringHereLabel = stringResource(R.string.ring_on_this_phone)
     val alarm = onPhone.alarm
     val details = listOfNotNull(
         alarm.name,
@@ -539,7 +540,7 @@ private fun AlarmRow(
         Switch(
             checked = onPhone.ringHere,
             onCheckedChange = onRingHere,
-            modifier = Modifier.semantics { contentDescription = context.getString(R.string.ring_on_this_phone) }
+            modifier = Modifier.semantics { contentDescription = ringHereLabel }
         )
     }
 }
