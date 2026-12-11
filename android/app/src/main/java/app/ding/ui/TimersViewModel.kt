@@ -62,6 +62,12 @@ class TimersViewModel(
     val running: StateFlow<List<RunningTimer>> =
         rings.updates().map { it.timers }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), runs.running())
 
+    /** The steps of series waiting their turn, first to start first. */
+    val waiting: StateFlow<List<RunningTimer>> =
+        rings.updates()
+            .map { runs.waiting() }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), runs.waiting())
+
     private val answers = MutableStateFlow(0)
 
     /** One-off timers run lately, last first, with whether to suggest saving each. */
@@ -123,6 +129,12 @@ class TimersViewModel(
     fun startOneOff(name: String, minutes: UInt) = edit { runs.startOneOff(name, minutes * 60u) }
 
     fun start(timer: Timer) = edit { runs.start(timer) }
+
+    /** Runs [timers] one after another, each starting when the one before it ends. */
+    fun startSeries(timers: List<Timer>) = edit { runs.startSeries(timers) }
+
+    /** Calls off the steps of series that haven't started yet. */
+    fun callOffWaiting() = edit { waiting.value.forEach { runs.stop(it.runId) } }
 
     /** Runs a recent again, under the same name and for the same length. */
     fun start(recent: Recent) = edit { runs.startOneOff(recent.name, recent.durationSecs) }

@@ -6,8 +6,8 @@ use std::sync::Arc;
 use crate::error::DingError;
 use crate::log::{edits_of, Log};
 use crate::runs::{
-    add_time_edit, next_ring_ms, running, runs, start_edits, started_on, stop_edit, Run, RunChange,
-    RunEdit, RunError, RunningTimer, Start,
+    add_time_edit, next_ring_ms, running, runs, start_edits, started_on, stop_edit, waiting, Run,
+    RunChange, RunEdit, RunError, RunningTimer, Start,
 };
 use crate::store::ChangeStore;
 use crate::stored::RUNS;
@@ -51,6 +51,7 @@ impl RunBook {
     ) -> Result<RunningTimer, DingError> {
         self.start(Start {
             timer_id: None,
+            after: None,
             name,
             duration_secs,
             at_ms,
@@ -67,10 +68,52 @@ impl RunBook {
     ) -> Result<RunningTimer, DingError> {
         self.start(Start {
             timer_id: Some(timer.id),
+            after: None,
             name: Some(timer.name),
             duration_secs: timer.duration_secs,
             at_ms,
             utc_offset_mins,
+        })
+    }
+
+    /// Runs `timers` as a series: the first right away, each of the rest when the one before
+    /// it ends (or is stopped early). Adding time to a step moves the rest along.
+    pub fn start_series(
+        &self,
+        timers: Vec<Timer>,
+        at_ms: f64,
+        utc_offset_mins: i32,
+    ) -> Result<(), DingError> {
+        let mut expected_start = at_ms;
+        let mut before: Option<String> = None;
+        let mut edits = Vec::new();
+        for timer in timers {
+            let id = uuid::Uuid::new_v4().to_string();
+            let duration_secs = timer.duration_secs;
+            edits.extend(edits_of(
+                &id,
+                start_edits(&Start {
+                    timer_id: Some(timer.id),
+                    after: before.replace(id.clone()),
+                    name: Some(timer.name),
+                    duration_secs,
+                    at_ms: expected_start,
+                    utc_offset_mins,
+                })?,
+            ));
+            expected_start += f64::from(duration_secs) * 1000.0;
+        }
+        self.log.save(at_ms, |_| Ok((edits, ())))
+    }
+
+    /// The steps of series waiting their turn at `now_ms`, first to start first.
+    pub fn waiting(&self, now_ms: f64) -> Vec<RunningTimer> {
+        self.log.read(|changes| {
+            let here = started_on(changes, self.log.device());
+            waiting(changes, now_ms)
+                .into_iter()
+                .filter(|timer| here.contains(&timer.run_id))
+                .collect()
         })
     }
 
@@ -184,6 +227,91 @@ mod tests {
             sound: None,
             pinned: false,
         }
+    }
+
+    fn step(id: &str, mins: u32) -> Timer {
+        Timer {
+            id: id.to_string(),
+            name: id.to_string(),
+            duration_secs: mins * 60,
+            set_id: Some("bread".to_string()),
+            sound: None,
+            pinned: false,
+        }
+    }
+
+    fn names(timers: Vec<RunningTimer>) -> Vec<String> {
+        timers.into_iter().filter_map(|t| t.name).collect()
+    }
+
+    fn series() -> RunBook {
+        let book = RunBook::open(Arc::new(MemoryStore::default()), "phone".to_string()).unwrap();
+        book.start_series(
+            vec![step("Mix", 10), step("Rise", 45), step("Bake", 30)],
+            0.0,
+            0,
+        )
+        .unwrap();
+        Arc::into_inner(book).unwrap()
+    }
+
+    #[test]
+    fn running_a_set_in_order_starts_the_first_step_and_queues_the_rest() {
+        let book = series();
+        assert_eq!(names(book.running(MINUTE)), ["Mix"]);
+        assert_eq!(names(book.waiting(MINUTE)), ["Rise", "Bake"]);
+        assert_eq!(book.waiting(MINUTE)[0].starts_at_ms, 10.0 * MINUTE);
+        assert_eq!(book.next_ring_ms(0.0), Some(10.0 * MINUTE));
+    }
+
+    #[test]
+    fn when_a_step_rings_the_next_one_is_already_counting_down() {
+        let book = series();
+        let at = 11.0 * MINUTE;
+        let going = book.running(at);
+        assert_eq!(names(going.clone()), ["Mix", "Rise"]);
+        assert!(going[0].ringing);
+        assert_eq!(going[1].ends_at_ms, 55.0 * MINUTE);
+        assert_eq!(book.next_ring_ms(at), Some(55.0 * MINUTE));
+    }
+
+    #[test]
+    fn stopping_a_step_early_starts_the_next_one_right_away() {
+        let book = series();
+        let mix = book.running(MINUTE).remove(0);
+        book.stop(mix.run_id, 4.0 * MINUTE).unwrap();
+        let going = book.running(4.0 * MINUTE);
+        assert_eq!(names(going.clone()), ["Rise"]);
+        assert_eq!(going[0].ends_at_ms, 49.0 * MINUTE);
+    }
+
+    #[test]
+    fn adding_time_to_a_step_moves_the_rest_along() {
+        let book = series();
+        let mix = book.running(MINUTE).remove(0);
+        book.add_time(mix.run_id, 60, 2.0 * MINUTE).unwrap();
+        assert_eq!(book.waiting(2.0 * MINUTE)[0].starts_at_ms, 11.0 * MINUTE);
+        assert_eq!(book.waiting(2.0 * MINUTE)[1].ends_at_ms, 86.0 * MINUTE);
+    }
+
+    #[test]
+    fn calling_off_the_rest_of_a_series_leaves_only_the_step_going_now() {
+        let book = series();
+        for step in book.waiting(MINUTE) {
+            book.stop(step.run_id, 2.0 * MINUTE).unwrap();
+        }
+        assert_eq!(names(book.running(30.0 * MINUTE)), ["Mix"]);
+        assert!(book.waiting(30.0 * MINUTE).is_empty());
+    }
+
+    #[test]
+    fn a_series_is_still_queued_after_the_app_restarts() {
+        let store = Arc::new(MemoryStore::default());
+        let book = RunBook::open(store.clone(), "phone".to_string()).unwrap();
+        book.start_series(vec![step("Mix", 10), step("Rise", 45)], 0.0, 0)
+            .unwrap();
+        let reopened = RunBook::open(store, "phone".to_string()).unwrap();
+        assert_eq!(names(reopened.waiting(MINUTE)), ["Rise"]);
     }
 
     #[test]

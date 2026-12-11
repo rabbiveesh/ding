@@ -128,6 +128,7 @@ mod tests {
             ends_at_ms: at + f64::from(secs) * 1000.0,
             ended_at_ms: None,
             outcome: None,
+            after: None,
         }
     }
 

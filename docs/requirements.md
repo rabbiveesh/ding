@@ -8,6 +8,7 @@ Android only. Timers and alarms. No stopwatch, no Wear OS.
 - An **alarm** rings at a time of day, optionally repeating on chosen weekdays. Alarms belong to sets just like timers.
 - A **set** is a named group of timers and alarms with its own default ringtone and vibration pattern (e.g. "Baking", "Workout", "Mornings"). A timer or alarm inherits its set's ringtone but can override it.
 - Several timers run at once. Each rings with its own sound and shows its own name.
+- A set's timers can run as a **series** ("Run all in order" in the open set): the first starts at once and each of the rest starts when the one before it ends, so it is counting down while the step before rings. Time added to a step moves the rest along; stopping a step early starts the next one right away; "Call off the rest" cancels the steps not yet started. Steps run in the set's order: by name, numbers by value ("2 Rise" before "10 Bake"). The Now tab shows the steps up next and when each starts.
 - Time can be added to or taken off a running timer (e.g. +1 min). On a timer that is already ringing, +1 min rings again a minute from now.
 - A running timer shows a live countdown in a notification, with +1 min and Stop, and keeps running (and ringing on time) after the phone restarts.
 - **Alarms ring only where someone opts in.** Opting in is per device and stays on that device: the device that creates an alarm is opted in; other devices (including the other person's phone, for an alarm in a shared set) see the alarm with a "ring on this phone" switch.

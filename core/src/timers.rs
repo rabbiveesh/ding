@@ -103,14 +103,15 @@ impl TimerDraft {
     }
 }
 
-/// The saved timers the log adds up to, by name.
+/// The saved timers the log adds up to, by name, numbers by their value ("2 Rise" before
+/// "10 Bake"), which is also the order a set's timers run in as a series.
 pub fn timers(changes: &[TimerChange]) -> Vec<Timer> {
     let mut timers: Vec<Timer> = merge::<TimerDraft>(changes)
         .into_iter()
         .filter(|merged| !merged.deleted)
         .filter_map(|merged| merged.record.finish(merged.id))
         .collect();
-    timers.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
+    timers.sort_by(|a, b| natord::compare(&a.name, &b.name).then_with(|| a.id.cmp(&b.id)));
     timers
 }
 
@@ -246,6 +247,15 @@ mod tests {
                 pinned: false,
             }]
         );
+    }
+
+    #[test]
+    fn numbered_steps_are_in_number_order_so_step_ten_comes_after_step_two() {
+        let mut changes = record(&[], "a", new_timer_edits("10 Bake", 60), &stamp(1.0));
+        let more = record(&changes, "b", new_timer_edits("2 Rise", 60), &stamp(2.0));
+        changes.extend(more);
+        let names: Vec<String> = timers(&changes).into_iter().map(|t| t.name).collect();
+        assert_eq!(names, ["2 Rise", "10 Bake"]);
     }
 
     #[test]

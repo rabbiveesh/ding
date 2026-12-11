@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -241,6 +242,7 @@ fun SetsScreen(setsModel: SetsViewModel, timersModel: TimersViewModel, alarmsMod
                     onPickVersion = { pickingSet = it },
                     onEditSet = { group.set?.let { editingSet = SetEditing.Existing(it) } },
                     onAddTimer = { editingTimer = TimerEditing.New(setId) },
+                    onRunInOrder = { timersModel.startSeries(group.timers) },
                     onAddAlarm = { editingAlarm = AlarmEditing.New(setId) }
                 ) {
                     group.alarms.forEach { onPhone ->
@@ -402,6 +404,7 @@ private fun SetSection(
     onPickVersion: (SetClash) -> Unit,
     onEditSet: () -> Unit,
     onAddTimer: () -> Unit,
+    onRunInOrder: () -> Unit,
     onAddAlarm: () -> Unit,
     content: @Composable () -> Unit
 ) {
@@ -445,6 +448,12 @@ private fun SetSection(
         }
         AnimatedVisibility(isOpen) {
             Column(Modifier.padding(start = 38.dp, end = 16.dp, bottom = 14.dp)) {
+                // Steps run in the order shown: by name, numbers by value ("2 Rise" before "10 Bake").
+                if (group.timers.size > 1) {
+                    Button(onClick = onRunInOrder, modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+                        Text(stringResource(R.string.run_in_order))
+                    }
+                }
                 content()
                 FlowRow(
                     Modifier.padding(top = 10.dp),

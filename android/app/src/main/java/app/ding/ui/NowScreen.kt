@@ -65,6 +65,7 @@ private const val MAX_DIGITS = 3
 @Composable
 fun NowScreen(viewModel: TimersViewModel, onOpenSync: () -> Unit) {
     val running by viewModel.running.collectAsStateWithLifecycle()
+    val waiting by viewModel.waiting.collectAsStateWithLifecycle()
     val recents by viewModel.recents.collectAsStateWithLifecycle()
     val sets by viewModel.sets.collectAsStateWithLifecycle()
     val quickStarts by viewModel.quickStarts.collectAsStateWithLifecycle()
@@ -93,6 +94,7 @@ fun NowScreen(viewModel: TimersViewModel, onOpenSync: () -> Unit) {
             running.forEach { timer ->
                 Running(timer, onAddMinute = { viewModel.addMinute(timer) }, onStop = { viewModel.stop(timer) })
             }
+            if (waiting.isNotEmpty()) UpNext(waiting, onCallOff = viewModel::callOffWaiting)
             recents.filter { it.saveSuggestion != SaveSuggestion.NONE }.forEach { recent ->
                 KeepSuggestion(
                     recent,
@@ -201,6 +203,38 @@ private fun Running(timer: RunningTimer, onAddMinute: () -> Unit, onStop: () -> 
                 contentColor = if (ringing) colors.primary else colors.onPrimary
             )
         ) { Text(stringResource(if (ringing) R.string.dismiss_timer else R.string.stop_timer)) }
+    }
+}
+
+/** The next steps of a series, each with how long until it starts; and calling off the rest. */
+@Composable
+private fun UpNext(waiting: List<RunningTimer>, onCallOff: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(colors.surfaceContainer, MaterialTheme.shapes.small)
+            .padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 4.dp)
+    ) {
+        Text(
+            stringResource(R.string.up_next).uppercase(),
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.onSurfaceVariant
+        )
+        waiting.forEach { step ->
+            Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(displayName(step), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Text(
+                    stringResource(R.string.starts_in, countdown(step.startsAtMs)),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.primary,
+                    modifier = Modifier.padding(end = 10.dp)
+                )
+            }
+        }
+        TextButton(onClick = onCallOff, modifier = Modifier.align(Alignment.End)) {
+            Text(stringResource(R.string.call_off_the_rest), color = colors.onSurfaceVariant)
+        }
     }
 }
 
