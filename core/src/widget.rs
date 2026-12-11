@@ -68,7 +68,10 @@ pub fn widget_timers(saved: &[Timer], history: &[Run], rules: &WidgetRules) -> (
 pub fn quick_starts(history: &[Run], rules: &WidgetRules, now_ms: f64) -> Vec<u32> {
     let since = now_ms - rules.learn_from_days * 24.0 * 3_600_000.0;
     let mut counts: BTreeMap<u32, (usize, f64)> = BTreeMap::new();
-    for run in history.iter().filter(|run| run.started_at_ms >= since) {
+    for run in history
+        .iter()
+        .filter(|run| run.ran() && run.started_at_ms >= since)
+    {
         let entry = counts
             .entry(run.planned_secs)
             .or_insert((0, f64::NEG_INFINITY));
@@ -175,6 +178,19 @@ mod tests {
         assert_eq!(
             quick_starts(&history, &WidgetRules::default(), 7.0 * DAY),
             vec![30, 90, 420, 1500]
+        );
+    }
+
+    #[test]
+    fn steps_called_off_before_their_turn_teach_nothing() {
+        let called_off = Run {
+            ended_at_ms: Some(DAY - 1.0),
+            ..run(None, 999, DAY)
+        };
+        let history = [called_off.clone(), called_off];
+        assert_eq!(
+            quick_starts(&history, &WidgetRules::default(), 2.0 * DAY),
+            vec![60, 180, 300, 600]
         );
     }
 

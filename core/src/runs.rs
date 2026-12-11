@@ -221,6 +221,14 @@ impl RunDraft {
     }
 }
 
+impl Run {
+    /// Whether it ever ran: a step of a series called off before its turn never did.
+    pub fn ran(&self) -> bool {
+        self.ended_at_ms
+            .is_none_or(|ended| ended >= self.started_at_ms)
+    }
+}
+
 /// When a run stops counting: at its end, or earlier if it was stopped early. One stopped
 /// before it even started (a step of a series called off) gives way at its start.
 fn gives_way_at(run: &Run) -> f64 {
