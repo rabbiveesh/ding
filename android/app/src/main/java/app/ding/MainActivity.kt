@@ -1,29 +1,41 @@
 package app.ding
 
+import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Scaffold
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import app.ding.sync.SyncSchedule
-import app.ding.ui.AlarmsScreen
 import app.ding.ui.AlarmsViewModel
 import app.ding.ui.CantOpenScreen
 import app.ding.ui.DingTheme
+import app.ding.ui.NowScreen
 import app.ding.ui.SetsScreen
 import app.ding.ui.SetsViewModel
 import app.ding.ui.SyncScreen
-import app.ding.ui.TimersScreen
+import app.ding.ui.Tab
+import app.ding.ui.Tabs
 import app.ding.ui.TimersViewModel
 import app.ding.ui.userMessage
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // Ding's look is dark by design, so the system bars' icons are always light.
+        enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
         val books = (application as DingApp).books
         // Heals what the phone may have forgotten (alarms cleared by a force stop, say).
         if (books is OpenedBooks.Ready) books.rings.refresh()
@@ -31,42 +43,45 @@ class MainActivity : ComponentActivity() {
             DingTheme {
                 when (books) {
                     is OpenedBooks.Ready -> {
+                        // Shared by both tabs, for as long as the app is open.
+                        val timers = viewModel {
+                            TimersViewModel(
+                                books.timers,
+                                books.sets,
+                                books.running,
+                                books.rings,
+                                books.recents,
+                                books.sharing,
+                                tookInUpdates()
+                            )
+                        }
+                        val sets = viewModel { SetsViewModel(books.sets, books.sharing, tookInUpdates()) }
+                        val alarms = viewModel {
+                            AlarmsViewModel(books.alarms, books.sets, books.sharing, tookInUpdates())
+                        }
                         val nav = rememberNavController()
-                        NavHost(nav, startDestination = TIMERS) {
-                            composable(TIMERS) {
-                                TimersScreen(
-                                    viewModel {
-                                        TimersViewModel(
-                                            books.timers,
-                                            books.sets,
-                                            books.running,
-                                            books.rings,
-                                            books.recents,
-                                            books.sharing,
-                                            tookInUpdates()
-                                        )
-                                    },
-                                    onOpenSets = { nav.navigate(SETS) },
-                                    onOpenAlarms = { nav.navigate(ALARMS) },
-                                    onOpenSync = { nav.navigate(SYNC) }
-                                )
+                        val current by nav.currentBackStackEntryAsState()
+                        val setsHaveNews by timers.setsHaveNews.collectAsStateWithLifecycle()
+                        val tab = Tab.entries.firstOrNull { it.route == current?.destination?.route }
+                        // Each tab keeps clear of the status bar itself; the tab bar, of the navigation bar.
+                        Scaffold(
+                            contentWindowInsets = WindowInsets(0),
+                            bottomBar = {
+                                if (tab != null) {
+                                    Tabs(tab, setsHaveNews) { picked ->
+                                        nav.navigate(picked.route) {
+                                            popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                                            launchSingleTop = true
+                                            restoreState = true
+                                        }
+                                    }
+                                }
                             }
-                            composable(ALARMS) {
-                                AlarmsScreen(
-                                    viewModel {
-                                        AlarmsViewModel(books.alarms, books.sets, books.sharing, tookInUpdates())
-                                    },
-                                    onBack = { nav.popBackStack() }
-                                )
-                            }
-                            composable(SETS) {
-                                SetsScreen(
-                                    viewModel { SetsViewModel(books.sets, books.sharing, tookInUpdates()) },
-                                    onBack = { nav.popBackStack() }
-                                )
-                            }
-                            composable(SYNC) {
-                                SyncScreen(onBack = { nav.popBackStack() })
+                        ) { padding ->
+                            NavHost(nav, startDestination = Tab.NOW.route, modifier = Modifier.padding(padding)) {
+                                composable(Tab.NOW.route) { NowScreen(timers, onOpenSync = { nav.navigate(SYNC) }) }
+                                composable(Tab.SETS.route) { SetsScreen(sets, timers, alarms) }
+                                composable(SYNC) { SyncScreen(onBack = { nav.popBackStack() }) }
                             }
                         }
                     }
@@ -88,9 +103,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private companion object {
-        const val TIMERS = "timers"
-        const val SETS = "sets"
-        const val ALARMS = "alarms"
         const val SYNC = "sync"
     }
 }

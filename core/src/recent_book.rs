@@ -64,10 +64,18 @@ impl RecentBook {
         )
     }
 
-    /// Saves a recent as a timer under `name` (a recent without a name needs one), and
-    /// answers its suggestion, so it leaves recents.
-    pub fn save(&self, recent: Recent, name: String, at_ms: f64) -> Result<Timer, DingError> {
-        let timer = self.timers.add_timer(name, recent.duration_secs, at_ms)?;
+    /// Saves a recent as a timer under `name` (a recent without a name needs one), in the
+    /// set `set_id` (or in none), and answers its suggestion, so it leaves recents.
+    pub fn save(
+        &self,
+        recent: Recent,
+        name: String,
+        set_id: Option<String>,
+        at_ms: f64,
+    ) -> Result<Timer, DingError> {
+        let timer = self
+            .timers
+            .add_timer(name, recent.duration_secs, set_id, at_ms)?;
         self.answer(&recent, SaveAnswer::Saved, at_ms)?;
         Ok(timer)
     }
@@ -134,10 +142,29 @@ mod tests {
 
         let pasta = phone
             .recents
-            .save(recent, "Pasta".to_string(), 10.0 * MINUTE)
+            .save(recent, "Pasta".to_string(), None, 10.0 * MINUTE)
             .unwrap();
         assert_eq!(phone.timers.timers(), vec![pasta]);
         assert!(phone.recents.recents(11.0 * MINUTE).is_empty());
+    }
+
+    #[test]
+    fn a_recent_kept_in_a_set_lands_in_that_set() {
+        let phone = open(Arc::new(MemoryStore::default()));
+        run_to_the_end(&phone, Some("Eggs"), 420, 0.0);
+        let recent = phone.recents.recents(10.0 * MINUTE).remove(0);
+
+        let eggs = phone
+            .recents
+            .save(
+                recent,
+                "Eggs".to_string(),
+                Some("kitchen".to_string()),
+                10.0 * MINUTE,
+            )
+            .unwrap();
+        assert_eq!(eggs.set_id.as_deref(), Some("kitchen"));
+        assert_eq!(phone.timers.timers(), vec![eggs]);
     }
 
     #[test]
@@ -194,7 +221,7 @@ mod tests {
         other.decline(recent.clone(), 10.0 * MINUTE).unwrap();
         phone
             .recents
-            .save(recent, "Tea".to_string(), 10.0 * MINUTE)
+            .save(recent, "Tea".to_string(), None, 10.0 * MINUTE)
             .unwrap();
 
         let reopened = open(store);

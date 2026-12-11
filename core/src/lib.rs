@@ -17,6 +17,7 @@ mod routes;
 mod run_book;
 mod runs;
 mod set_book;
+mod set_groups;
 mod sets;
 mod sharing;
 mod sound_book;
@@ -39,6 +40,7 @@ pub use ring::{default_ring, vibration_pattern, vibrations, Ring, Sound, Vibrati
 pub use run_book::RunBook;
 pub use runs::{Run, RunOutcome, RunningTimer, Weekday};
 pub use set_book::SetBook;
+pub use set_groups::{group_by_set, SetGroup};
 pub use sets::{Set, SetClash, SetVersion};
 pub use sharing::{Kind, Sharing};
 pub use sound_book::SoundBook;

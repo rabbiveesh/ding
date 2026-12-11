@@ -232,7 +232,9 @@ mod tests {
         let baking = sets
             .add_set("Baking".to_string(), chime(), Vibration::Long, 1.0)
             .unwrap();
-        let bread = timers.add_timer("Bread".to_string(), 1800, 2.0).unwrap();
+        let bread = timers
+            .add_timer("Bread".to_string(), 1800, None, 2.0)
+            .unwrap();
         timers
             .edit_timer(
                 Timer {
@@ -253,7 +255,9 @@ mod tests {
         let baking = sets
             .add_set("Baking".to_string(), chime(), Vibration::Long, 1.0)
             .unwrap();
-        let bread = timers.add_timer("Bread".to_string(), 1800, 2.0).unwrap();
+        let bread = timers
+            .add_timer("Bread".to_string(), 1800, None, 2.0)
+            .unwrap();
         timers
             .edit_timer(
                 Timer {
@@ -280,7 +284,9 @@ mod tests {
         let baking = sets
             .add_set("Baking".to_string(), chime(), Vibration::Long, 1.0)
             .unwrap();
-        let bread = timers.add_timer("Bread".to_string(), 1800, 2.0).unwrap();
+        let bread = timers
+            .add_timer("Bread".to_string(), 1800, None, 2.0)
+            .unwrap();
         timers
             .edit_timer(
                 Timer {
