@@ -98,11 +98,14 @@ class ScreensTest {
         listOf("Mix", "Rise").forEach { phone.timers.addTimer(it, 600u, bread.id, now()) }
         showSets() // The only set is open when the tab opens.
 
-        compose.onNodeWithContentDescription(context.getString(R.string.move_named, "Mix")).performTouchInput {
-            down(center)
-            repeat(10) { moveBy(Offset(0f, 15.dp.toPx())) }
-            up()
+        // One step at a time, letting the screen catch up between them, as a finger would.
+        val handle = compose.onNodeWithContentDescription(context.getString(R.string.move_named, "Mix"))
+        handle.performTouchInput { down(center) }
+        repeat(10) {
+            handle.performTouchInput { moveBy(Offset(0f, 15.dp.toPx())) }
+            compose.waitForIdle()
         }
+        handle.performTouchInput { up() }
         compose.waitForIdle()
 
         assertEquals(listOf("Rise", "Mix"), phone.timers.timers().map { it.name })
