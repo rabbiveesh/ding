@@ -99,7 +99,11 @@ class ScreensTest {
         showSets() // The only set is open when the tab opens.
 
         // One step at a time, letting the screen catch up between them, as a finger would.
-        val handle = compose.onNodeWithContentDescription(context.getString(R.string.move_named, "Mix"))
+        // The handle itself, not the whole row its label is merged into.
+        val handle = compose.onNodeWithContentDescription(
+            context.getString(R.string.move_named, "Mix"),
+            useUnmergedTree = true
+        )
         handle.performTouchInput { down(center) }
         repeat(10) {
             handle.performTouchInput { moveBy(Offset(0f, 15.dp.toPx())) }
