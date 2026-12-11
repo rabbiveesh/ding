@@ -116,7 +116,7 @@ jobs:
         if: failure()
         run: |
           find android/app/build/outputs/androidTest-results -name '*.xml' -print0 |
-            xargs -0 -r grep -l '<failure' | xargs -r cat
+            xargs -0 -r grep -l -Z '<failure' | xargs -0 -r cat
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
