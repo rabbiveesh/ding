@@ -44,7 +44,9 @@ class RingService : Service() {
             ringer.stop()
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
             notifications.cancelAll()
-            stopSelf()
+            // Only if no newer start is on its way: stopping with one pending would leave that start
+            // without its startForeground, and Android kills the app for that.
+            stopSelf(startId)
             return START_NOT_STICKY
         }
         show(going)
