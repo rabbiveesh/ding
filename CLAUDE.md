@@ -34,7 +34,7 @@ The short way leads to more dead kittens. Prefer the properly typed, tested, mai
 cd core && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 cd android && ./gradlew ktlintCheck lint testDebugUnitTest assembleDebug
 cd firebase && npm ci && npm test   # the Firestore access rules, against the emulator (needs Java)
-cd firebase && npm run test:android # the app's cloud code on an Android emulator (ANDROID_SERIAL=emulator-5554 if a phone is connected too)
+cd firebase && npm run test:android # the app's cloud code and screens on an Android emulator (ANDROID_SERIAL=emulator-5554 if a phone is connected too)
 ```
 
 Firebase setup, signing certificates, deploying the rules and App Check: `docs/firebase-setup.md`.
