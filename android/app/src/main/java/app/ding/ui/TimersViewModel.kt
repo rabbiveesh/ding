@@ -62,6 +62,12 @@ class TimersViewModel(
     val running: StateFlow<List<RunningTimer>> =
         rings.updates().map { it.timers }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), runs.running())
 
+    /** The steps of series waiting their turn, first to start first. */
+    val waiting: StateFlow<List<RunningTimer>> =
+        rings.updates()
+            .map { runs.waiting() }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), runs.waiting())
+
     private val answers = MutableStateFlow(0)
 
     /** One-off timers run lately, last first, with whether to suggest saving each. */
@@ -71,29 +77,30 @@ class TimersViewModel(
 
     private val _news = MutableStateFlow(emptySet<String>())
 
-    /** What the other person added or changed since the user last looked. */
+    /** Timers the other person added or changed since the user last looked. */
     val news: StateFlow<kotlin.collections.Set<String>> = _news.asStateFlow()
 
-    /** The user is looking: what's new is marked, and counts as seen. */
+    /** The user is looking at the timers: what's new is marked, and counts as seen. */
     fun lookedAt() {
-        readElsewhereNews()
         try {
             _news.value += sharing.takeNews(Kind.TIMERS)
         } catch (_: DingException) {
             // Only the marks are lost.
         }
+        checkNews()
     }
 
-    private val _elsewhereNews = MutableStateFlow(Pair(false, false))
+    private val _setsHaveNews = MutableStateFlow(false)
 
-    /** Whether the other person added or changed sets, and alarms, since the user last looked there. */
-    val elsewhereNews: StateFlow<Pair<Boolean, Boolean>> = _elsewhereNews.asStateFlow()
+    /** Whether the other person added or changed timers, sets or alarms since the user last looked. */
+    val setsHaveNews: StateFlow<Boolean> = _setsHaveNews.asStateFlow()
 
-    private fun readElsewhereNews() {
-        _elsewhereNews.value = try {
-            sharing.hasNews(Kind.SETS) to sharing.hasNews(Kind.ALARMS)
+    /** Reads again whether there is news, for the dot on the Sets tab. */
+    fun checkNews() {
+        _setsHaveNews.value = try {
+            listOf(Kind.TIMERS, Kind.SETS, Kind.ALARMS).any(sharing::hasNews)
         } catch (_: DingException) {
-            false to false
+            false
         }
     }
 
@@ -106,7 +113,13 @@ class TimersViewModel(
     val unreadableSaves: UInt =
         book.unreadableSaves() + setBook.unreadableSaves() + runs.unreadableSaves + recentBook.unreadableSaves()
 
-    fun save(name: String, minutes: UInt) = edit { book.addTimer(name, minutes * 60u, now()) }
+    /** The durations to offer as one tap: those run most often lately, in seconds, shortest first. */
+    val quickStarts: StateFlow<List<UInt>> =
+        running.map { runs.widget(book.timers()).quickStartsSecs }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), runs.widget(book.timers()).quickStartsSecs)
+
+    /** Saves a new timer, in the set [setId] (or in none). */
+    fun add(name: String, minutes: UInt, setId: String?) = edit { book.addTimer(name, minutes * 60u, setId, now()) }
 
     fun edit(timer: Timer) = edit { book.editTimer(timer, now()) }
 
@@ -117,12 +130,21 @@ class TimersViewModel(
 
     fun start(timer: Timer) = edit { runs.start(timer) }
 
+    /** Runs [timers] one after another, each starting when the one before it ends. */
+    fun startSeries(timers: List<Timer>) = edit { runs.startSeries(timers) }
+
+    /** Saves [ids] as the order their timers are shown and run in. */
+    fun reorder(ids: List<String>) = edit { book.reorder(ids, now()) }
+
+    /** Calls off the steps of series that haven't started yet. */
+    fun callOffWaiting() = edit { waiting.value.forEach { runs.stop(it.runId) } }
+
     /** Runs a recent again, under the same name and for the same length. */
     fun start(recent: Recent) = edit { runs.startOneOff(recent.name, recent.durationSecs) }
 
-    /** Saves a recent as a timer named [name]. */
-    fun save(recent: Recent, name: String) = edit {
-        recentBook.save(recent, name, now())
+    /** Saves a recent as a timer named [name], in the set [setId] (or in none). */
+    fun save(recent: Recent, name: String, setId: String?) = edit {
+        recentBook.save(recent, name, setId, now())
         answers.value++
     }
 
@@ -173,7 +195,7 @@ class TimersViewModel(
                 refreshSets()
                 answers.value++
                 readTimers()
-                lookedAt()
+                checkNews()
             }
         }
     }

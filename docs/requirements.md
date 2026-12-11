@@ -8,6 +8,7 @@ Android only. Timers and alarms. No stopwatch, no Wear OS.
 - An **alarm** rings at a time of day, optionally repeating on chosen weekdays. Alarms belong to sets just like timers.
 - A **set** is a named group of timers and alarms with its own default ringtone and vibration pattern (e.g. "Baking", "Workout", "Mornings"). A timer or alarm inherits its set's ringtone but can override it.
 - Several timers run at once. Each rings with its own sound and shows its own name.
+- A set's timers can run as a **series** ("Run all in order" in the open set): the first starts at once and each of the rest starts when the one before it ends, so it is counting down while the step before rings. Time added to a step moves the rest along; stopping a step early starts the next one right away; "Call off the rest" cancels the steps not yet started. Steps run in the set's order, which the user sets by dragging a timer's handle in the open set; the order is saved and syncs. Until a set is arranged, and for a timer just added or moved in from another set (which goes to the end), timers sort by name, numbers by value ("2 Rise" before "10 Bake"). The Now tab shows the steps up next and when each starts.
 - Time can be added to or taken off a running timer (e.g. +1 min). On a timer that is already ringing, +1 min rings again a minute from now.
 - A running timer shows a live countdown in a notification, with +1 min and Stop, and keeps running (and ringing on time) after the phone restarts.
 - **Alarms ring only where someone opts in.** Opting in is per device and stays on that device: the device that creates an alarm is opted in; other devices (including the other person's phone, for an alarm in a shared set) see the alarm with a "ring on this phone" switch.
@@ -16,12 +17,12 @@ Android only. Timers and alarms. No stopwatch, no Wear OS.
 
 ## 2. Quick start and one-offs
 
-- Typing a number starts a one-off timer immediately. No naming, no saving. This is the default path. The number is minutes; a name can be typed too, and is optional.
+- Typing a number starts a one-off timer immediately. No naming, no saving. This is the default path. The number is minutes, typed on the app's own number pad; a name can be added too ("+ name"), and is optional. The usual durations (the widget's quick-start durations, §4) are one tap above the pad.
 - One-offs appear in a Recent list.
 - After a one-off finishes, show a chip: "Save this timer?" (suggest, never auto-save).
 - Recents expire automatically after about 7 days.
 - If the same name + duration is run 3 or more times, the save suggestion becomes more prominent and the entry is exempt from expiry until the suggestion is answered.
-- A recent is one name + duration; tapping it runs it again. The chip shows only after a run that reached its end (not one stopped early). "Save" names it if it had no name, makes it a saved timer and takes it out of Recent; "Not now" hides the suggestion and lets the entry expire as usual. A one-off with the same name and duration as a saved timer is not listed as a recent.
+- A recent is one name + duration; tapping it runs it again. The suggestion shows only after a run that reached its end (not one stopped early). It offers each set by name (and "No set"): picking one names it if it had no name, makes it a saved timer in that set and takes it out of Recent; "Not now" hides the suggestion and lets the entry expire as usual. A one-off with the same name and duration as a saved timer is not listed as a recent.
 - Saved timers are never auto-pruned. Pinned timers show on the widget.
 
 ## 3. Ringing
@@ -53,7 +54,7 @@ Android only. Timers and alarms. No stopwatch, no Wear OS.
 - Edits are stored on the phone immediately. Pushing to the cloud is debounced: it happens when the app goes to the background or after a quiet period (about 30 s, configurable), as one batch, by a background job that waits for a network. Pulling happens on app start and on return to the foreground.
 - A household is shared with a second person, invited by email (the email of their Google account, on the Sync screen). Sets are private by default and can be shared (a switch in the set's editor). Either person can stop sharing, which leaves the household.
 - Sets can move between private and shared in either direction. Moving to shared: the other person sees it appear. Moving to private: it disappears from their view; their run history is kept.
-- No push notifications. A subtle badge marks new or changed content from the other person and auto-dismisses once seen: a "New" mark on the timer, set or alarm when its screen is opened (the mark stays until the screen is next opened), and a dot on the Sets and Alarms buttons while something there is new.
+- No push notifications. A subtle badge marks new or changed content from the other person and auto-dismisses once seen: a "New" mark on the timer, set or alarm when its screen is opened (the mark stays until the screen is next opened), and a dot on the Sets tab while something there is new.
 - A timer or alarm moved out of a shared set by one person becomes theirs and leaves the other's view, like a set taken back to private.
 - Running timers are local only (not shared live): a run started on another phone shows up there as history once it syncs, and never rings here.
 - Sync is optional: signing in with Google (on the Sync screen) turns it on, signing out turns it off, and the phone keeps everything either way.
@@ -85,6 +86,12 @@ Every edit is a change in an append-only log (change-graph), so offline edits me
 ## 10. Distribution
 
 - For now, a local build installed over adb (USB or wireless debugging). No store release.
+
+## 11. Look and navigation
+
+- Two tabs: **Now** (running timers, save suggestions, recents, the number pad) and **Sets**. Sync is behind the account button on Now.
+- Sets are accordions: tapping a set opens it in place, showing its alarms and timers together, each timer with a play button and each alarm with its "ring on this phone" switch. Tapping a timer or alarm edits it. "+ Timer" and "+ Alarm" inside a set make a new one in that set; "Edit set" changes its name, sound, vibration and sharing. Things in no set (or whose set was deleted) are under "No set", shown only when there are some.
+- The look is the "kitchen dial": dark, one amber accent, huge monospace numbers, square-ish corners. Each set has its own colour, the same on every phone. The fonts (Space Grotesk, JetBrains Mono, both SIL Open Font License) are bundled, so the ring screen looks right before the first unlock.
 
 ## Non-goals
 

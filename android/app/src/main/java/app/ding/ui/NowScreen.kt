@@ -1,0 +1,443 @@
+package app.ding.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.ding.R
+import app.ding.core.Recent
+import app.ding.core.RunningTimer
+import app.ding.core.SaveSuggestion
+import app.ding.core.Set
+import kotlinx.coroutines.delay
+
+/** The most digits the number pad takes: up to 999 minutes. */
+private const val MAX_DIGITS = 3
+
+/**
+ * The Now tab: what is running, what was run lately (and whether to keep it), and the number
+ * pad, where typing a number and Start runs a one-off timer.
+ */
+@Composable
+fun NowScreen(viewModel: TimersViewModel, onOpenSync: () -> Unit) {
+    val running by viewModel.running.collectAsStateWithLifecycle()
+    val waiting by viewModel.waiting.collectAsStateWithLifecycle()
+    val recents by viewModel.recents.collectAsStateWithLifecycle()
+    val sets by viewModel.sets.collectAsStateWithLifecycle()
+    val quickStarts by viewModel.quickStarts.collectAsStateWithLifecycle()
+    val error by viewModel.error.collectAsStateWithLifecycle()
+    var naming by remember { mutableStateOf<Pair<Recent, String?>?>(null) }
+    LifecycleResumeEffect(Unit) {
+        viewModel.refreshSets()
+        viewModel.checkNews()
+        onPauseOrDispose { }
+    }
+    Column(Modifier.fillMaxSize().imePadding()) {
+        Header(stringResource(R.string.app_name).uppercase()) {
+            IconButton(onClick = onOpenSync) {
+                Icon(painterResource(R.drawable.ic_account), contentDescription = stringResource(R.string.sync))
+            }
+        }
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            AlertPermissions()
+            viewModel.unreadableSaves.takeIf { it > 0u }?.toInt()?.let {
+                Text(pluralStringResource(R.plurals.unreadable_saves, it, it))
+            }
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            running.forEach { timer ->
+                Running(timer, onAddMinute = { viewModel.addMinute(timer) }, onStop = { viewModel.stop(timer) })
+            }
+            if (waiting.isNotEmpty()) UpNext(waiting, onCallOff = viewModel::callOffWaiting)
+            recents.filter { it.saveSuggestion != SaveSuggestion.NONE }.forEach { recent ->
+                KeepSuggestion(
+                    recent,
+                    sets,
+                    onKeep = { setId ->
+                        val name = recent.name
+                        if (name != null) viewModel.save(recent, name, setId) else naming = recent to setId
+                    },
+                    onDecline = { viewModel.decline(recent) }
+                )
+            }
+            if (recents.isNotEmpty()) {
+                Text(
+                    stringResource(R.string.recent_header).uppercase(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    recents.forEach { recent ->
+                        Chip(recentLabel(recent)) { viewModel.start(recent) }
+                    }
+                }
+            }
+        }
+        NumberPad(quickStarts, onStart = viewModel::startOneOff)
+    }
+    naming?.let { (recent, setId) ->
+        NameDialog(
+            onSave = { name ->
+                viewModel.save(recent, name, setId)
+                naming = null
+            },
+            onDismiss = { naming = null }
+        )
+    }
+}
+
+/** A tab's title bar: its name in small capitals, and what goes at its end. */
+@Composable
+fun Header(title: String, actions: @Composable () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .height(56.dp)
+            .padding(start = 20.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(title, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+        actions()
+    }
+}
+
+/** A small rounded button for one tap: a recent, or a usual duration. */
+@Composable
+private fun Chip(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = modifier,
+        shape = RoundedCornerShape(50),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)
+    ) { Text(label, style = MaterialTheme.typography.labelMedium) }
+}
+
+/** "Eggs 7 min", or just "7 min" for one that ran without a name. */
+private fun recentLabel(recent: Recent): String =
+    listOfNotNull(recent.name, formatDuration(recent.durationSecs)).joinToString(" ")
+
+@Composable
+private fun Running(timer: RunningTimer, onAddMinute: () -> Unit, onStop: () -> Unit) {
+    val ringing = timer.ringing
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .border(1.dp, colors.primary, MaterialTheme.shapes.small)
+            .background(if (ringing) colors.primary else colors.surface, MaterialTheme.shapes.small)
+            .padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        val ink = if (ringing) colors.onPrimary else colors.onSurface
+        Column(Modifier.weight(1f)) {
+            Text(displayName(timer), style = MaterialTheme.typography.titleMedium, color = ink)
+            Text(
+                if (ringing) stringResource(R.string.times_up).uppercase() else countdown(timer.endsAtMs),
+                style = if (ringing) MaterialTheme.typography.titleLarge else MaterialTheme.typography.displaySmall,
+                color = if (ringing) ink else colors.primary
+            )
+        }
+        OutlinedButton(
+            onClick = onAddMinute,
+            modifier = Modifier.height(52.dp),
+            border = BorderStroke(1.dp, if (ringing) colors.onPrimary else colors.outline),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = ink)
+        ) { Text(stringResource(R.string.add_minute)) }
+        Button(
+            onClick = onStop,
+            modifier = Modifier.height(52.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = if (ringing) colors.onPrimary else colors.primary,
+                contentColor = if (ringing) colors.primary else colors.onPrimary
+            )
+        ) { Text(stringResource(if (ringing) R.string.dismiss_timer else R.string.stop_timer)) }
+    }
+}
+
+/** The next steps of a series, each with how long until it starts; and calling off the rest. */
+@Composable
+private fun UpNext(waiting: List<RunningTimer>, onCallOff: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(colors.surfaceContainer, MaterialTheme.shapes.small)
+            .padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 4.dp)
+    ) {
+        Text(
+            stringResource(R.string.up_next).uppercase(),
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.onSurfaceVariant
+        )
+        waiting.forEach { step ->
+            Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(displayName(step), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Text(
+                    stringResource(R.string.starts_in, countdown(step.startsAtMs)),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.primary,
+                    modifier = Modifier.padding(end = 10.dp)
+                )
+            }
+        }
+        TextButton(onClick = onCallOff, modifier = Modifier.align(Alignment.End)) {
+            Text(stringResource(R.string.call_off_the_rest), color = colors.onSurfaceVariant)
+        }
+    }
+}
+
+/** After a one-off ran to its end: keep it, straight into one of the sets, or not now. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun KeepSuggestion(recent: Recent, sets: List<Set>, onKeep: (setId: String?) -> Unit, onDecline: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val prominent = recent.saveSuggestion == SaveSuggestion.PROMINENT
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(colors.surfaceContainer, MaterialTheme.shapes.small)
+            .then(if (prominent) Modifier.border(1.dp, colors.primary, MaterialTheme.shapes.small) else Modifier)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        val runs = recent.runs.toInt()
+        Text(
+            stringResource(
+                R.string.length_and_times_run,
+                recentLabel(recent),
+                pluralStringResource(R.plurals.times_run, runs, runs)
+            ),
+            style = MaterialTheme.typography.titleMedium
+        )
+        Text(
+            stringResource(if (prominent) R.string.save_this_timer_often else R.string.keep_it_in),
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.onSurfaceVariant
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            sets.forEach { set ->
+                OutlinedButton(
+                    onClick = { onKeep(set.id) },
+                    border = BorderStroke(1.dp, setColor(set.id)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.onSurface)
+                ) { Text(set.name) }
+            }
+            OutlinedButton(
+                onClick = { onKeep(null) },
+                border = BorderStroke(1.dp, colors.outline),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.onSurface)
+            ) { Text(stringResource(R.string.no_set)) }
+            TextButton(onClick = onDecline) {
+                Text(stringResource(R.string.not_now), color = colors.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+/**
+ * The kitchen-dial number pad: the minutes typed so far, the usual durations as one tap, the
+ * keys, and Start. A name is optional, behind "+ name".
+ */
+@Composable
+private fun NumberPad(quickStarts: List<UInt>, onStart: (name: String, minutes: UInt) -> Unit) {
+    var digits by rememberSaveable { mutableStateOf("") }
+    var name by rememberSaveable { mutableStateOf("") }
+    var naming by rememberSaveable { mutableStateOf(false) }
+    val minutes = digits.toUIntOrNull()?.takeIf { it > 0u }
+    val colors = MaterialTheme.colorScheme
+    val start = { length: UInt ->
+        onStart(name.trim(), length)
+        digits = ""
+        name = ""
+        naming = false
+    }
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                digits.ifEmpty { "0" },
+                style = MaterialTheme.typography.displayLarge,
+                color = if (digits.isEmpty()) colors.outline else colors.onSurface
+            )
+            Text(
+                stringResource(R.string.minutes_short),
+                style = MaterialTheme.typography.titleLarge,
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.padding(start = 8.dp, bottom = 12.dp).weight(1f)
+            )
+            if (!naming) {
+                TextButton(onClick = { naming = true }) { Text(stringResource(R.string.add_name)) }
+            }
+        }
+        if (naming) {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text(stringResource(R.string.timer_name_optional)) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            quickStarts.forEach { secs ->
+                Chip(formatDuration(secs), Modifier.weight(1f)) { start(secs / 60u) }
+            }
+        }
+        listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9")).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                row.forEach { digit ->
+                    Key(Modifier.weight(1f), onClick = { if (digits.length < MAX_DIGITS) digits += digit }) {
+                        Text(digit, style = MaterialTheme.typography.headlineMedium.copy(fontFamily = Numbers))
+                    }
+                }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Key(Modifier.weight(1f), onClick = { digits = "" }) {
+                Text(
+                    stringResource(R.string.clear),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.onSurfaceVariant
+                )
+            }
+            // No leading zeros: "0" only adds to a number already started.
+            val canAddZero = digits.isNotEmpty() && digits.length < MAX_DIGITS
+            Key(Modifier.weight(1f), onClick = { if (canAddZero) digits += "0" }) {
+                Text("0", style = MaterialTheme.typography.headlineMedium.copy(fontFamily = Numbers))
+            }
+            Key(Modifier.weight(1f), onClick = { digits = digits.dropLast(1) }) {
+                Icon(
+                    painterResource(R.drawable.ic_backspace),
+                    contentDescription = stringResource(R.string.delete_digit),
+                    tint = colors.onSurfaceVariant
+                )
+            }
+        }
+        Button(
+            onClick = { minutes?.let(start) },
+            enabled = minutes != null,
+            modifier = Modifier.fillMaxWidth().height(64.dp)
+        ) {
+            Text(
+                minutes?.let { pluralStringResource(R.plurals.start_minutes, it.toInt(), it.toInt()) }
+                    ?: stringResource(R.string.start_timer),
+                style = MaterialTheme.typography.titleLarge
+            )
+        }
+    }
+}
+
+/** One key of the number pad. */
+@Composable
+private fun Key(modifier: Modifier, onClick: () -> Unit, content: @Composable () -> Unit) {
+    Button(
+        onClick = onClick,
+        modifier = modifier.height(54.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            contentColor = MaterialTheme.colorScheme.onSurface
+        )
+    ) { content() }
+}
+
+/** Shown instead of the tabs when this phone's saved data can't be opened at all. */
+@Composable
+fun CantOpenScreen(message: String) {
+    Column(Modifier.fillMaxSize()) {
+        Header(stringResource(R.string.app_name).uppercase()) {}
+        Text(message, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(16.dp))
+    }
+}
+
+/** The time left until [endsAtMs], ticking once a second. */
+@Composable
+private fun countdown(endsAtMs: Double): String {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(endsAtMs) {
+        while (true) {
+            now = System.currentTimeMillis()
+            // Wake when the shown second changes, not on the wall clock's second.
+            delay(((endsAtMs.toLong() - now) % 1000).let { if (it <= 0) 1000 else it })
+        }
+    }
+    return formatCountdown(endsAtMs, now)
+}
+
+/** Asks for a name when keeping a recent that ran without one. */
+@Composable
+private fun NameDialog(onSave: (String) -> Unit, onDismiss: () -> Unit) {
+    var name by rememberSaveable { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.name_this_timer)) },
+        text = {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text(stringResource(R.string.timer_name)) },
+                singleLine = true
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(name.trim()) }, enabled = name.isNotBlank()) {
+                Text(stringResource(R.string.save_timer))
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } }
+    )
+}

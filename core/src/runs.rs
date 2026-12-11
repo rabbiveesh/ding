@@ -1,7 +1,7 @@
 //! Run history: every time a timer runs, as append-only records in the change log, and
 //! the rules for a run while it goes (adding time, stopping, ringing).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use change_graph::{merge, Change, Edit, Record};
 use jiff::tz::Offset;
@@ -86,6 +86,8 @@ pub struct Run {
     pub ended_at_ms: Option<f64>,
     /// How it ended; none while it is still going.
     pub outcome: Option<RunOutcome>,
+    /// In a series, the run it follows: it starts when that one ends.
+    pub after: Option<String>,
 }
 
 /// How a run that ends at `ends_at_ms` ended, if it has.
@@ -108,6 +110,8 @@ pub struct RunningTimer {
     pub name: Option<String>,
     /// Its whole length so far: planned plus added.
     pub duration_secs: u32,
+    /// When it started; for one waiting its turn in a series, when it will.
+    pub starts_at_ms: f64,
     pub ends_at_ms: f64,
     pub ringing: bool,
 }
@@ -124,6 +128,8 @@ pub enum RunEdit {
     Weekday(Weekday),
     AddedSecs(u32),
     EndedAt(f64),
+    /// In a series: starts when this run ends.
+    After(String),
 }
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -136,6 +142,7 @@ pub enum RunField {
     Weekday,
     AddedSecs,
     EndedAt,
+    After,
 }
 
 pub type RunChange = Change<RunEdit>;
@@ -151,6 +158,7 @@ pub struct RunDraft {
     weekday: Option<Weekday>,
     added_secs: u32,
     ended_at_ms: Option<f64>,
+    after: Option<String>,
 }
 
 impl Record for RunDraft {
@@ -167,6 +175,7 @@ impl Record for RunDraft {
             RunEdit::Weekday(_) => RunField::Weekday,
             RunEdit::AddedSecs(_) => RunField::AddedSecs,
             RunEdit::EndedAt(_) => RunField::EndedAt,
+            RunEdit::After(_) => RunField::After,
         }
     }
 
@@ -180,6 +189,7 @@ impl Record for RunDraft {
             RunEdit::Weekday(day) => self.weekday = Some(*day),
             RunEdit::AddedSecs(secs) => self.added_secs = *secs,
             RunEdit::EndedAt(at) => self.ended_at_ms = Some(*at),
+            RunEdit::After(run_id) => self.after = Some(run_id.clone()),
         }
     }
 }
@@ -206,8 +216,64 @@ impl RunDraft {
             ends_at_ms,
             ended_at_ms: self.ended_at_ms,
             outcome: outcome(ends_at_ms, self.ended_at_ms, self.added_secs),
+            after: self.after,
         })
     }
+}
+
+impl Run {
+    /// Whether it ever ran: a step of a series called off before its turn never did.
+    pub fn ran(&self) -> bool {
+        self.ended_at_ms
+            .is_none_or(|ended| ended >= self.started_at_ms)
+    }
+}
+
+/// When a run stops counting: at its end, or earlier if it was stopped early. One stopped
+/// before it even started (a step of a series called off) gives way at its start.
+fn gives_way_at(run: &Run) -> f64 {
+    match run.ended_at_ms {
+        Some(ended) if ended < run.ends_at_ms => ended.max(run.started_at_ms),
+        _ => run.ends_at_ms,
+    }
+}
+
+/// Starts each run of a series when the one before it gives way, so time added to a step,
+/// or a step stopped early, moves the rest along. The start recorded for a later step is only
+/// when it was expected to start.
+fn follow_series(runs: &mut [Run]) {
+    let index: BTreeMap<String, usize> = runs
+        .iter()
+        .enumerate()
+        .map(|(n, run)| (run.id.clone(), n))
+        .collect();
+    let mut settled = vec![false; runs.len()];
+    for n in 0..runs.len() {
+        settle(runs, &index, &mut settled, n, 0);
+    }
+}
+
+fn settle(
+    runs: &mut [Run],
+    index: &BTreeMap<String, usize>,
+    settled: &mut [bool],
+    n: usize,
+    depth: usize,
+) {
+    // A series is a short chain; the depth guard only stops a broken log from looping.
+    if settled[n] || depth > runs.len() {
+        return;
+    }
+    settled[n] = true;
+    let Some(before) = runs[n].after.as_ref().and_then(|id| index.get(id)).copied() else {
+        return;
+    };
+    settle(runs, index, settled, before, depth + 1);
+    let starts = gives_way_at(&runs[before]);
+    let run = &mut runs[n];
+    run.ends_at_ms = starts + f64::from(run.planned_secs + run.added_secs) * 1000.0;
+    run.started_at_ms = starts;
+    run.outcome = outcome(run.ends_at_ms, run.ended_at_ms, run.added_secs);
 }
 
 /// Why a run can't start or change.
@@ -239,6 +305,7 @@ pub fn runs(changes: &[RunChange]) -> Vec<Run> {
         .filter(|merged| !merged.deleted)
         .filter_map(|merged| merged.record.finish(merged.id))
         .collect();
+    follow_series(&mut runs);
     runs.sort_by(|a, b| {
         b.started_at_ms
             .total_cmp(&a.started_at_ms)
@@ -249,11 +316,21 @@ pub fn runs(changes: &[RunChange]) -> Vec<Run> {
 
 /// The runs still going at `now_ms`, soonest to ring first.
 pub fn running(changes: &[RunChange], now_ms: f64) -> Vec<RunningTimer> {
+    going_at(changes, now_ms, |run| run.started_at_ms <= now_ms)
+}
+
+/// The steps of a series waiting their turn at `now_ms`, first to start first.
+pub fn waiting(changes: &[RunChange], now_ms: f64) -> Vec<RunningTimer> {
+    going_at(changes, now_ms, |run| run.started_at_ms > now_ms)
+}
+
+fn going_at(changes: &[RunChange], now_ms: f64, which: impl Fn(&Run) -> bool) -> Vec<RunningTimer> {
     let mut going: Vec<RunningTimer> = runs(changes)
         .into_iter()
-        .filter(|run| run.ended_at_ms.is_none())
+        .filter(|run| run.ended_at_ms.is_none() && which(run))
         .map(|run| RunningTimer {
             ringing: run.ends_at_ms <= now_ms,
+            starts_at_ms: run.started_at_ms,
             ends_at_ms: run.ends_at_ms,
             duration_secs: run.planned_secs + run.added_secs,
             run_id: run.id,
@@ -290,6 +367,8 @@ pub fn started_on(changes: &[RunChange], device: &str) -> BTreeSet<String> {
 /// What a run is to be started with.
 pub struct Start {
     pub timer_id: Option<String>,
+    /// In a series, the run this one follows.
+    pub after: Option<String>,
     pub name: Option<String>,
     pub duration_secs: u32,
     pub at_ms: f64,
@@ -315,6 +394,7 @@ pub fn start_edits(start: &Start) -> Result<Vec<Edit<RunEdit>>, RunError> {
         RunEdit::Weekday(local.weekday().into()),
     ];
     edits.extend(start.timer_id.clone().map(RunEdit::TimerId));
+    edits.extend(start.after.clone().map(RunEdit::After));
     edits.extend(
         start
             .name
@@ -379,6 +459,7 @@ mod tests {
     fn start(log: &mut Vec<RunChange>, id: &str, secs: u32, at: f64) {
         let edits = start_edits(&Start {
             timer_id: None,
+            after: None,
             name: None,
             duration_secs: secs,
             at_ms: at,
@@ -483,6 +564,7 @@ mod tests {
     #[test]
     fn a_timer_with_no_length_doesnt_start() {
         let start = Start {
+            after: None,
             timer_id: None,
             name: None,
             duration_secs: 0,
@@ -497,6 +579,7 @@ mod tests {
         let mut log = vec![];
         // 07:30 UTC is 23:30 the evening before in UTC-8.
         let edits = start_edits(&Start {
+            after: None,
             timer_id: Some("t1".to_string()),
             name: Some(" Eggs ".to_string()),
             duration_secs: 420,

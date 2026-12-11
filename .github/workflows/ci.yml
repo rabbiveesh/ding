@@ -112,3 +112,13 @@ jobs:
           target: google_apis
           working-directory: firebase
           script: npm run test:android
+      - name: Show which emulator tests failed
+        if: failure()
+        run: |
+          find android/app/build/outputs/androidTest-results -name '*.xml' -print0 |
+            xargs -0 -r grep -l -Z '<failure' | xargs -0 -r cat
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: emulator-test-report
+          path: android/app/build/reports/androidTests/connected/

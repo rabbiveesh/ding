@@ -13,8 +13,6 @@
     <string name="channel_ringing">Ringing timers</string>
     <string name="allow">Allow</string>
     <string name="recent_header">Recent</string>
-    <string name="saved_header">Saved timers</string>
-    <string name="save_this_timer">Save this timer?</string>
     <string name="save_this_timer_often">You run this often. Save it as a timer?</string>
     <string name="not_now">Not now</string>
     <string name="name_this_timer">Name this timer</string>
@@ -27,7 +25,6 @@
     <string name="edit_set">Edit set</string>
     <string name="delete_set">Delete set</string>
     <string name="no_sets_yet">No sets yet. A set groups timers and gives them a sound and vibration.</string>
-    <string name="edit">Edit</string>
     <string name="edit_timer">Edit timer</string>
     <string name="back">Back</string>
     <string name="done">Done</string>
@@ -46,11 +43,9 @@
     <string name="vibration_short_pulses">Short pulses</string>
     <string name="vibration_long">Long</string>
     <string name="vibration_heartbeat">Heartbeat</string>
-    <string name="alarms">Alarms</string>
     <string name="new_alarm">New alarm</string>
     <string name="edit_alarm">Edit alarm</string>
     <string name="delete_alarm">Delete alarm</string>
-    <string name="no_alarms_yet">No alarms yet.</string>
     <string name="alarm_ringing">Alarm</string>
     <string name="snooze">Snooze</string>
     <string name="ring_on_this_phone">Ring on this phone</string>
@@ -62,7 +57,6 @@
     <string name="pin_to_widget">Show on the home screen widget</string>
     <string name="widget_description">Start timers with one tap, and see the ones running.</string>
     <string name="widget_cant_open">Open Ding to see what went wrong.</string>
-    <string name="sound_and_vibration">%1$s · %2$s</string>
     <string name="length_and_times_run">%1$s · %2$s</string>
     <string name="allow_notifications_why">Allow notifications so you can see running timers and hear them ring.</string>
     <string name="allow_full_screen_why">Allow full-screen alerts so a timer rings over the lock screen.</string>
@@ -136,4 +130,30 @@
     <string name="deleted_while_edited">“%1$s” was deleted on one phone while it was being changed on another.</string>
     <string name="keep_deleted">Keep deleted</string>
     <string name="bring_back">Bring back</string>
+    <!-- Tabs and the number pad -->
+    <string name="now">Now</string>
+    <string name="minutes_short">min</string>
+    <string name="add_name">+ name</string>
+    <string name="clear">Clear</string>
+    <string name="delete_digit">Delete digit</string>
+    <plurals name="start_minutes">
+        <item quantity="one">Start %d min</item>
+        <item quantity="other">Start %d min</item>
+    </plurals>
+    <string name="keep_it_in">Keep it in a set?</string>
+    <!-- Sets as accordions -->
+    <string name="new_timer">New timer</string>
+    <string name="add_timer">+ Timer</string>
+    <string name="add_alarm">+ Alarm</string>
+    <string name="start_named">Start %1$s</string>
+    <string name="move_named">Move %1$s up or down</string>
+    <string name="place_in_order">step %1$d</string>
+    <!-- A set's timers as a series of steps -->
+    <string name="run_in_order">Run all in order</string>
+    <string name="up_next">Up next</string>
+    <string name="starts_in">in %1$s</string>
+    <string name="call_off_the_rest">Call off the rest</string>
+    <string name="open_mark" translatable="false">+</string>
+    <string name="close_mark" translatable="false">−</string>
+    <string name="summary_separator" translatable="false">" · "</string>
 </resources>

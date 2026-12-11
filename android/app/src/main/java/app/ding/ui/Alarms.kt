@@ -1,32 +1,23 @@
 package app.ding.ui
 
 import android.text.format.DateFormat
-import android.text.format.DateUtils
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -40,8 +31,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.compose.LifecycleResumeEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.ding.R
 import app.ding.core.Alarm
@@ -66,7 +55,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-/** The alarms screen's state. */
+/** The alarms' state, shown inside their sets. */
 class AlarmsViewModel(
     private val alarms: PhoneAlarms,
     private val setBook: SetBook,
@@ -154,10 +143,7 @@ class AlarmsViewModel(
 
     init {
         viewModelScope.launch {
-            tookIn.collect {
-                refresh()
-                lookedAt()
-            }
+            tookIn.collect { refresh() }
         }
     }
 }
@@ -171,160 +157,16 @@ data class AlarmDraft(
     val sound: Sound?
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun AlarmsScreen(viewModel: AlarmsViewModel, onBack: () -> Unit) {
-    val alarms by viewModel.list.collectAsStateWithLifecycle()
-    val sets by viewModel.sets.collectAsStateWithLifecycle()
-    val error by viewModel.error.collectAsStateWithLifecycle()
-    val clashes by viewModel.clashes.collectAsStateWithLifecycle()
-    val deletedWhileEdited by viewModel.deletedWhileEdited.collectAsStateWithLifecycle()
-    var editing by remember { mutableStateOf<AlarmEditing?>(null) }
-    var picking by remember { mutableStateOf<AlarmClash?>(null) }
-    val news by viewModel.news.collectAsStateWithLifecycle()
-    LifecycleResumeEffect(Unit) {
-        viewModel.refresh()
-        viewModel.lookedAt()
-        onPauseOrDispose { }
-    }
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.alarms)) },
-                navigationIcon = { TextButton(onClick = onBack) { Text(stringResource(R.string.back)) } }
-            )
-        },
-        floatingActionButton = {
-            ExtendedFloatingActionButton(onClick = {
-                editing = AlarmEditing.New
-            }) { Text(stringResource(R.string.new_alarm)) }
-        }
-    ) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
-            error?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }
-            items(deletedWhileEdited, key = { "deleted/${it.id}" }) { alarm ->
-                DeletedWhileEdited(
-                    alarmTitle(alarm.name, alarm.minuteOfDay),
-                    onKeepDeleted = { viewModel.keepDeleted(alarm) },
-                    onRestore = { viewModel.restore(alarm) }
-                )
-            }
-            if (alarms.isEmpty()) {
-                item {
-                    Text(stringResource(R.string.no_alarms_yet), Modifier.padding(vertical = 16.dp))
-                }
-            }
-            items(alarms, key = { it.alarm.id }) { onPhone ->
-                AlarmRow(
-                    onPhone,
-                    sets,
-                    clash = clashes.firstOrNull { it.alarmId == onPhone.alarm.id },
-                    isNew = onPhone.alarm.id in news,
-                    onPickVersion = { picking = it },
-                    onEdit = { editing = AlarmEditing.Existing(onPhone.alarm) },
-                    onRingHere = { viewModel.setRingHere(onPhone.alarm, it) }
-                )
-            }
-        }
-    }
-    picking?.let { clash ->
-        VersionsDialog(
-            clash.versions,
-            record = { it.alarm },
-            describe = { alarm ->
-                listOfNotNull(
-                    formatTimeOfDay(alarm.minuteOfDay),
-                    alarm.name,
-                    days(alarm.weekdays),
-                    sets.find { it.id == alarm.setId }?.name
-                ).joinToString(stringResource(R.string.list_separator))
-            },
-            onPick = {
-                viewModel.settle(it)
-                picking = null
-            },
-            onDismiss = { picking = null }
-        )
-    }
-    when (val what = editing) {
-        null -> Unit
-        AlarmEditing.New -> AlarmEditor(
-            existing = null,
-            sets = sets,
-            onSave = {
-                viewModel.add(it)
-                editing = null
-            },
-            onDelete = null,
-            onDismiss = { editing = null }
-        )
-        is AlarmEditing.Existing -> AlarmEditor(
-            existing = what.alarm,
-            sets = sets,
-            onSave = {
-                viewModel.save(what.alarm, it)
-                editing = null
-            },
-            onDelete = {
-                viewModel.delete(what.alarm)
-                editing = null
-            },
-            onDismiss = { editing = null }
-        )
-    }
-}
-
-private sealed interface AlarmEditing {
-    data object New : AlarmEditing
+/** Which alarm the editor is open for: a new one (in a set, or in none), or one that exists. */
+sealed interface AlarmEditing {
+    data class New(val setId: String?) : AlarmEditing
 
     data class Existing(val alarm: Alarm) : AlarmEditing
 }
 
-@Composable
-private fun AlarmRow(
-    onPhone: AlarmOnPhone,
-    sets: List<Set>,
-    clash: AlarmClash?,
-    isNew: Boolean,
-    onPickVersion: (AlarmClash) -> Unit,
-    onEdit: () -> Unit,
-    onRingHere: (Boolean) -> Unit
-) {
-    val context = LocalContext.current
-    val alarm = onPhone.alarm
-    val details = listOfNotNull(
-        alarm.name,
-        days(alarm.weekdays),
-        sets.find { it.id == alarm.setId }?.name,
-        onPhone.nextRingMs?.let {
-            stringResource(
-                R.string.next_ring,
-                DateUtils.formatDateTime(
-                    context,
-                    it.toLong(),
-                    DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_ABBREV_WEEKDAY or DateUtils.FORMAT_SHOW_TIME
-                )
-            )
-        }
-    )
-    ListItem(
-        modifier = Modifier.clickable(onClick = onEdit),
-        headlineContent = { Text(formatTimeOfDay(alarm.minuteOfDay), style = MaterialTheme.typography.displaySmall) },
-        supportingContent = {
-            Column {
-                details.forEach { Text(it) }
-                clash?.let { VersionsMarker { onPickVersion(it) } }
-                if (isNew) NewMark()
-                Text(stringResource(R.string.ring_on_this_phone), style = MaterialTheme.typography.labelMedium)
-            }
-        },
-        trailingContent = { Switch(checked = onPhone.ringHere, onCheckedChange = onRingHere) }
-    )
-}
-
 /** "Mon, Wed, Fri", "Every day", or "Once". */
 @Composable
-private fun days(weekdays: List<Weekday>): String = when (weekdays.size) {
+fun days(weekdays: List<Weekday>): String = when (weekdays.size) {
     0 -> stringResource(R.string.once)
     7 -> stringResource(R.string.every_day)
     else -> weekdays.joinToString(stringResource(R.string.list_separator)) { dayName(it) }
@@ -333,11 +175,12 @@ private fun days(weekdays: List<Weekday>): String = when (weekdays.size) {
 private fun dayName(day: Weekday): String =
     DayOfWeek.of(day.ordinal + 1).getDisplayName(TextStyle.SHORT, Locale.getDefault())
 
-/** Edits an alarm: an [existing] one, or a new one. */
+/** Edits an alarm: an [existing] one, or a new one in the set [newSetId]. */
 @OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun AlarmEditor(
+fun AlarmEditor(
     existing: Alarm?,
+    newSetId: String?,
     sets: List<Set>,
     onSave: (AlarmDraft) -> Unit,
     onDelete: (() -> Unit)?,
@@ -348,7 +191,7 @@ private fun AlarmEditor(
     val time = rememberTimePickerState(start / 60, start % 60, DateFormat.is24HourFormat(context))
     var name by rememberSaveable { mutableStateOf(existing?.name.orEmpty()) }
     var weekdays by remember { mutableStateOf(existing?.weekdays.orEmpty().toSet()) }
-    var setId by rememberSaveable { mutableStateOf(existing?.setId) }
+    var setId by rememberSaveable { mutableStateOf(existing?.setId ?: newSetId) }
     var sound by remember { mutableStateOf(existing?.sound) }
     var pickingSound by remember { mutableStateOf(false) }
     AlertDialog(

@@ -133,6 +133,7 @@ mod tests {
             set_id: set_id.map(str::to_string),
             sound,
             pinned: false,
+            position: None,
         }
     }
 

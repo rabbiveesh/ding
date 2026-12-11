@@ -672,7 +672,10 @@ mod tests {
     fn a_timer_saved_on_one_phone_shows_on_the_other_after_both_sync() {
         let cloud = FakeCloud::new();
         let (a, b) = (phone("a"), phone("b"));
-        let eggs = a.timers.add_timer("Eggs".to_string(), 420, 1.0).unwrap();
+        let eggs = a
+            .timers
+            .add_timer("Eggs".to_string(), 420, None, 1.0)
+            .unwrap();
         a.syncer.sync(cloud.clone(), me(), 0.0).unwrap();
         let report = b.syncer.sync(cloud.clone(), me(), 0.0).unwrap();
         b.timers.reload().unwrap();
@@ -684,7 +687,9 @@ mod tests {
     fn a_save_is_sent_to_the_cloud_once() {
         let cloud = FakeCloud::new();
         let a = phone("a");
-        a.timers.add_timer("Eggs".to_string(), 420, 1.0).unwrap();
+        a.timers
+            .add_timer("Eggs".to_string(), 420, None, 1.0)
+            .unwrap();
         assert_eq!(a.syncer.sync(cloud.clone(), me(), 0.0).unwrap().pushed, 1);
         assert_eq!(a.syncer.sync(cloud.clone(), me(), 0.0).unwrap().pushed, 0);
         // Also after the app restarts: what was sent is remembered on the phone.
@@ -697,7 +702,9 @@ mod tests {
     fn saves_taken_from_the_cloud_are_not_sent_back() {
         let cloud = FakeCloud::new();
         let (a, b) = (phone("a"), phone("b"));
-        a.timers.add_timer("Eggs".to_string(), 420, 1.0).unwrap();
+        a.timers
+            .add_timer("Eggs".to_string(), 420, None, 1.0)
+            .unwrap();
         a.syncer.sync(cloud.clone(), me(), 0.0).unwrap();
         assert_eq!(b.syncer.sync(cloud.clone(), me(), 0.0).unwrap().pushed, 0);
     }
@@ -706,8 +713,12 @@ mod tests {
     fn edits_made_offline_on_two_phones_both_arrive_everywhere() {
         let cloud = FakeCloud::new();
         let (a, b) = (phone("a"), phone("b"));
-        a.timers.add_timer("Eggs".to_string(), 420, 1.0).unwrap();
-        b.timers.add_timer("Tea".to_string(), 180, 2.0).unwrap();
+        a.timers
+            .add_timer("Eggs".to_string(), 420, None, 1.0)
+            .unwrap();
+        b.timers
+            .add_timer("Tea".to_string(), 180, None, 2.0)
+            .unwrap();
         for _ in 0..2 {
             a.syncer.sync(cloud.clone(), me(), 0.0).unwrap();
             b.syncer.sync(cloud.clone(), me(), 0.0).unwrap();
@@ -754,12 +765,14 @@ mod tests {
         let (a, b) = (phone("a"), phone("b"));
         for n in 0..5 {
             a.timers
-                .add_timer(format!("T{n}"), 60, f64::from(n))
+                .add_timer(format!("T{n}"), 60, None, f64::from(n))
                 .unwrap();
             a.syncer.sync(cloud.clone(), me(), 0.0).unwrap();
         }
         assert_eq!(b.syncer.sync(cloud.clone(), me(), 0.0).unwrap().pulled, 5);
-        a.timers.add_timer("Last".to_string(), 60, 9.0).unwrap();
+        a.timers
+            .add_timer("Last".to_string(), 60, None, 9.0)
+            .unwrap();
         a.syncer.sync(cloud.clone(), me(), 0.0).unwrap();
         let state = State::read(b.store.as_ref(), "b").unwrap();
         assert_eq!(state.cursor(&me()[0]), Some("5".to_string()));
@@ -770,7 +783,9 @@ mod tests {
     fn being_offline_loses_nothing_and_the_next_sync_sends_it() {
         let cloud = FakeCloud::new();
         let a = phone("a");
-        a.timers.add_timer("Eggs".to_string(), 420, 1.0).unwrap();
+        a.timers
+            .add_timer("Eggs".to_string(), 420, None, 1.0)
+            .unwrap();
         let error = a
             .syncer
             .sync(Arc::new(OfflineCloud), me(), 0.0)
@@ -792,7 +807,10 @@ mod tests {
     fn renaming_a_timer_on_two_phones_at_once_shows_two_versions_until_one_is_picked() {
         let cloud = FakeCloud::new();
         let (a, b) = (phone("a"), phone("b"));
-        let eggs = a.timers.add_timer("Eggs".to_string(), 420, 1.0).unwrap();
+        let eggs = a
+            .timers
+            .add_timer("Eggs".to_string(), 420, None, 1.0)
+            .unwrap();
         both_sync(&cloud, &[&a, &b]);
         a.timers
             .edit_timer(
@@ -836,7 +854,10 @@ mod tests {
     fn changing_different_fields_on_two_phones_combines_without_a_clash() {
         let cloud = FakeCloud::new();
         let (a, b) = (phone("a"), phone("b"));
-        let eggs = a.timers.add_timer("Eggs".to_string(), 420, 1.0).unwrap();
+        let eggs = a
+            .timers
+            .add_timer("Eggs".to_string(), 420, None, 1.0)
+            .unwrap();
         both_sync(&cloud, &[&a, &b]);
         a.timers
             .edit_timer(
@@ -869,7 +890,10 @@ mod tests {
     fn a_timer_deleted_while_the_other_phone_changed_it_can_be_brought_back() {
         let cloud = FakeCloud::new();
         let (a, b) = (phone("a"), phone("b"));
-        let eggs = a.timers.add_timer("Eggs".to_string(), 420, 1.0).unwrap();
+        let eggs = a
+            .timers
+            .add_timer("Eggs".to_string(), 420, None, 1.0)
+            .unwrap();
         both_sync(&cloud, &[&a, &b]);
         a.timers.delete_timer(eggs.id.clone(), 2.0).unwrap();
         b.timers
@@ -898,7 +922,9 @@ mod tests {
         use std::io::Write;
         let cloud = FakeCloud::new();
         let a = phone("a");
-        a.timers.add_timer("Eggs".to_string(), 420, 1.0).unwrap();
+        a.timers
+            .add_timer("Eggs".to_string(), 420, None, 1.0)
+            .unwrap();
         a.syncer.sync(cloud.clone(), me(), 0.0).unwrap();
         let mut newer = DeflateEncoder::new(Vec::new(), Compression::default());
         newer.write_all(br#"{"format":9}"#).unwrap();
@@ -920,7 +946,7 @@ mod tests {
         let a = phone("a");
         for n in 0..30 {
             a.timers
-                .add_timer(format!("T{n}"), 60, f64::from(n))
+                .add_timer(format!("T{n}"), 60, None, f64::from(n))
                 .unwrap();
             a.syncer.sync(cloud.clone(), me(), 0.0).unwrap();
         }
@@ -939,7 +965,9 @@ mod tests {
     fn what_the_first_version_noted_as_sent_is_not_sent_again() {
         let cloud = FakeCloud::new();
         let a = phone("a");
-        a.timers.add_timer("Eggs".to_string(), 420, 1.0).unwrap();
+        a.timers
+            .add_timer("Eggs".to_string(), 420, None, 1.0)
+            .unwrap();
         let key = a
             .store
             .keys_under("changes:".to_string())
