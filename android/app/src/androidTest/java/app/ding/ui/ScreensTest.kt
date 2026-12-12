@@ -76,6 +76,20 @@ class ScreensTest {
     }
 
     @Test
+    fun starting_a_timer_in_a_set_says_it_started_and_marks_it_running() {
+        val bread = phone.sets.addSet("Bread", Sound.PhoneAlarm, Vibration.STANDARD, phone.now())
+        phone.timers.addTimer("Rise", 600u, bread.id, phone.now())
+        showSets() // The only set is open when the tab opens.
+
+        compose.onNodeWithContentDescription(context.getString(R.string.start_named, "Rise")).performClick()
+
+        compose.onNodeWithText(context.getString(R.string.started_named, "Rise")).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.show_now)).assertIsDisplayed()
+        val running = context.getString(R.string.running_left, "10:00").substringBefore("10:00")
+        compose.onNodeWithText(running, substring = true).assertIsDisplayed()
+    }
+
+    @Test
     fun dragging_a_step_below_another_makes_it_run_after_it() {
         val bread = phone.sets.addSet("Bread", Sound.PhoneAlarm, Vibration.STANDARD, phone.now())
         listOf("Mix", "Rise").forEach { phone.timers.addTimer(it, 600u, bread.id, phone.now()) }
@@ -104,7 +118,7 @@ class ScreensTest {
         val timers = phone.timersModel()
         val sets = phone.setsModel()
         val alarms = phone.alarmsModel()
-        compose.setContent { DingTheme { SetsScreen(sets, timers, alarms) } }
+        compose.setContent { DingTheme { SetsScreen(sets, timers, alarms, onShowNow = {}) } }
     }
 
     private companion object {

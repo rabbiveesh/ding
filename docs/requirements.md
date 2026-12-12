@@ -17,12 +17,12 @@ Android only. Timers and alarms. No stopwatch, no Wear OS.
 
 ## 2. Quick start and one-offs
 
-- Typing a number starts a one-off timer immediately. No naming, no saving. This is the default path. The number is minutes, typed on the app's own number pad; a name can be added too ("+ name"), and is optional. The usual durations (the widget's quick-start durations, §4) are one tap above the pad. The typed minutes are a field (the big number, reading "0 min" with an input's border); the keys and Start fold away under it so running timers and suggestions have the room, and tapping the field slides them up, unless there is nothing else on the Now tab, when they stay up. They fold again after starting a timer, or on back. The "Keep it in a set?" card is dismissed with an X in its corner, and its sets sit in one row that scrolls sideways.
-- One-offs appear in a Recent list.
+- Typing a number starts a one-off timer immediately. No naming, no saving. This is the default path. The number is minutes, typed on the app's own number pad; a name can be added too ("+ name"), and is optional. One row of one-tap starts sits at the top of the Now tab: the recents first (name and length), then the usual durations (the widget's quick-start durations, §4) that no recent already starts, so nothing shows twice; it scrolls sideways. The typed minutes are a field (the big number, reading "0 min" with an input's border); the keys and Start fold away under it so running timers and suggestions have the room, and tapping the field slides them up, unless there is nothing else on the Now tab, when they stay up. They fold again after starting a timer, or on back. The "Keep it in a set?" card is dismissed with an X in its corner, and its sets sit in one row that scrolls sideways.
+- One-offs appear as recents, in the one-tap row at the top of Now.
 - After a one-off finishes, show a chip: "Save this timer?" (suggest, never auto-save).
 - Recents expire automatically after about 7 days.
 - If the same name + duration is run 3 or more times, the save suggestion becomes more prominent and the entry is exempt from expiry until the suggestion is answered.
-- A recent is one name + duration; tapping it runs it again. The suggestion shows only after a run that reached its end (not one stopped early). It offers each set by name (and "No set"): picking one names it if it had no name, makes it a saved timer in that set and takes it out of Recent; "Not now" hides the suggestion and lets the entry expire as usual. A one-off with the same name and duration as a saved timer is not listed as a recent.
+- A recent is one name + duration; tapping it runs it again. The suggestion shows only after a run that reached its end (not one stopped early). It offers each set by name (and "No set"): picking one names it if it had no name, makes it a saved timer in that set and takes it out of the recents; the X hides the suggestion and lets the entry expire as usual. A one-off with the same name and duration as a saved timer is not listed as a recent.
 - Saved timers are never auto-pruned. Pinned timers show on the widget.
 
 ## 3. Ringing
@@ -89,7 +89,7 @@ Every edit is a change in an append-only log (change-graph), so offline edits me
 
 ## 11. Look and navigation
 
-- Two tabs: **Now** (running timers, save suggestions, recents, the number pad) and **Sets**. Sync is behind the account button on Now.
+- Two tabs: **Now** (the one-tap row, running timers, save suggestions, the number pad) and **Sets**. Starting a timer (or a set in order) from Sets says so at the foot of the screen, with "Show" to jump to Now, and the timer's row says it is running, with the time left (or "Up next" while it waits its turn). Sync is behind the account button on Now.
 - Sets are accordions: tapping a set opens it in place, showing its alarms and timers together, each timer with a play button and each alarm with its "ring on this phone" switch. Tapping a timer or alarm edits it. "+ Timer" and "+ Alarm" inside a set make a new one in that set; "Edit set" changes its name, sound, vibration and sharing. Things in no set (or whose set was deleted) are under "No set", shown only when there are some.
 - The look is the "kitchen dial": dark, one amber accent, huge monospace numbers, square-ish corners. No text is ever cut off: Material's own components get text at Material's sizes, the huge numbers shrink to fit their width rather than wrap or clip, rows of chips scroll sideways, and dialogs scroll; a test checks every screen with the phone's font size at Large on a narrow phone. Each set has its own colour, the same on every phone. The fonts (Space Grotesk, JetBrains Mono, both SIL Open Font License) are bundled, so the ring screen looks right before the first unlock.
 

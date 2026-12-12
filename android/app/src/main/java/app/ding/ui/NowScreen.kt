@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.ding.R
+import app.ding.core.OneTap
 import app.ding.core.Recent
 import app.ding.core.RunningTimer
 import app.ding.core.SaveSuggestion
@@ -62,8 +63,8 @@ import kotlinx.coroutines.delay
 private const val MAX_DIGITS = 3
 
 /**
- * The Now tab: what is running, what was run lately (and whether to keep it), and the number
- * pad, where typing a number and Start runs a one-off timer.
+ * The Now tab: one-tap starts, what is running, whether to keep what was run lately, and the
+ * number pad, where typing a number and Start runs a one-off timer.
  */
 @Composable
 fun NowScreen(viewModel: TimersViewModel, onOpenSync: () -> Unit) {
@@ -71,7 +72,7 @@ fun NowScreen(viewModel: TimersViewModel, onOpenSync: () -> Unit) {
     val waiting by viewModel.waiting.collectAsStateWithLifecycle()
     val recents by viewModel.recents.collectAsStateWithLifecycle()
     val sets by viewModel.sets.collectAsStateWithLifecycle()
-    val quickStarts by viewModel.quickStarts.collectAsStateWithLifecycle()
+    val oneTaps by viewModel.oneTaps.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
     var naming by remember { mutableStateOf<Pair<Recent, String?>?>(null) }
     var padTapped by rememberSaveable { mutableStateOf(false) }
@@ -90,6 +91,16 @@ fun NowScreen(viewModel: TimersViewModel, onOpenSync: () -> Unit) {
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            // One row of one-tap starts, on top: what ran lately, then the usual lengths. Sized to
+            // their labels and scrolled sideways, so a long one never squeezes or wraps.
+            if (oneTaps.isNotEmpty()) {
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    oneTaps.forEach { tap -> Chip(oneTapLabel(tap)) { viewModel.start(tap) } }
+                }
+            }
             AlertPermissions()
             viewModel.unreadableSaves.takeIf { it > 0u }?.toInt()?.let {
                 Text(pluralStringResource(R.plurals.unreadable_saves, it, it))
@@ -110,28 +121,12 @@ fun NowScreen(viewModel: TimersViewModel, onOpenSync: () -> Unit) {
                     onDecline = { viewModel.decline(recent) }
                 )
             }
-            if (recents.isNotEmpty()) {
-                Text(
-                    stringResource(R.string.recent_header).uppercase(),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Row(
-                    Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    recents.forEach { recent ->
-                        Chip(recentLabel(recent)) { viewModel.start(recent) }
-                    }
-                }
-            }
         }
         // The pad folds away so what's going has the room, unless there's nothing else to show.
         NumberPad(
-            open = padTapped || (running.isEmpty() && waiting.isEmpty() && recents.isEmpty()),
+            open = padTapped || (running.isEmpty() && waiting.isEmpty() && oneTaps.isEmpty()),
             onOpen = { padTapped = true },
             onClose = { padTapped = false }.takeIf { padTapped },
-            quickStarts = quickStarts,
             onStart = { name, minutes ->
                 viewModel.startOneOff(name, minutes)
                 padTapped = false
@@ -178,8 +173,8 @@ private fun Chip(label: String, modifier: Modifier = Modifier, onClick: () -> Un
 }
 
 /** "Eggs 7 min", or just "7 min" for one that ran without a name. */
-private fun recentLabel(recent: Recent): String =
-    listOfNotNull(recent.name, formatDuration(recent.durationSecs)).joinToString(" ")
+private fun oneTapLabel(tap: OneTap): String =
+    listOfNotNull(tap.name, formatDuration(tap.durationSecs)).joinToString(" ")
 
 /**
  * A running (or ringing) timer: its name and countdown across the card, and its buttons in a row
@@ -318,9 +313,8 @@ private fun KeepSuggestion(recent: Recent, sets: List<Set>, onKeep: (setId: Stri
 }
 
 /**
- * The kitchen-dial number pad: the usual durations as one tap, and the minutes field, which is the
- * big number itself. Folded, the field waits at "0 min"; tapping it (or [open]) slides up the keys
- * and Start under it. A name is optional, behind "+ name". [onClose] (back) folds it again when
+ * The kitchen-dial number pad: the minutes field, which is the big number itself. Folded, the
+ * field waits at "0 min"; tapping it (or [open]) slides up the keys and Start under it. A name is optional, behind "+ name". [onClose] (back) folds it again when
  * it was opened by a tap.
  */
 @Composable
@@ -328,7 +322,6 @@ private fun NumberPad(
     open: Boolean,
     onOpen: () -> Unit,
     onClose: (() -> Unit)?,
-    quickStarts: List<UInt>,
     onStart: (name: String, minutes: UInt) -> Unit
 ) {
     var digits by rememberSaveable { mutableStateOf("") }
@@ -347,12 +340,6 @@ private fun NumberPad(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Sized to their labels and scrolled sideways, so a long one never squeezes or wraps.
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            quickStarts.forEach { secs ->
-                Chip(formatDuration(secs)) { start(secs / 60u) }
-            }
-        }
         MinutesField(digits, focused = open, onClick = onOpen) {
             if (open && !naming) {
                 TextButton(onClick = { naming = true }) { Text(stringResource(R.string.add_name)) }
@@ -468,7 +455,7 @@ fun CantOpenScreen(message: String) {
 
 /** The time left until [endsAtMs], ticking once a second. */
 @Composable
-private fun countdown(endsAtMs: Double): String {
+internal fun countdown(endsAtMs: Double): String {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(endsAtMs) {
         while (true) {

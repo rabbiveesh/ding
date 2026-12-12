@@ -64,14 +64,14 @@ class NothingCutOffTest {
     @Test
     fun the_sets_tab_with_a_set_open() {
         withALongSet()
-        show { SetsScreen(phone.setsModel(), phone.timersModel(), phone.alarmsModel()) }
+        show { SetsScreen(phone.setsModel(), phone.timersModel(), phone.alarmsModel(), onShowNow = {}) }
         assertNothingCutOff()
     }
 
     @Test
     fun the_set_editor() {
         withALongSet()
-        show { SetsScreen(phone.setsModel(), phone.timersModel(), phone.alarmsModel()) }
+        show { SetsScreen(phone.setsModel(), phone.timersModel(), phone.alarmsModel(), onShowNow = {}) }
         compose.onNodeWithText(context.getString(R.string.edit_set)).performClick()
         assertNothingCutOff()
     }

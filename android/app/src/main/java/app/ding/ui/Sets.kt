@@ -33,6 +33,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -42,6 +45,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -62,6 +66,7 @@ import app.ding.core.AlarmClash
 import app.ding.core.AlarmOnPhone
 import app.ding.core.DingException
 import app.ding.core.Kind
+import app.ding.core.RunningTimer
 import app.ding.core.Set
 import app.ding.core.SetBook
 import app.ding.core.SetClash
@@ -160,11 +165,20 @@ class SetsViewModel(private val book: SetBook, private val sharing: Sharing, too
 /**
  * The Sets tab: every set as an accordion holding its timers and alarms together, then what is
  * in no set. Opening a set is where its timers start and where new timers and alarms are made.
+ * Starting one says so at the foot of the screen, with [onShowNow] one tap away, and marks its
+ * row as running.
  */
 @Composable
-fun SetsScreen(setsModel: SetsViewModel, timersModel: TimersViewModel, alarmsModel: AlarmsViewModel) {
+fun SetsScreen(
+    setsModel: SetsViewModel,
+    timersModel: TimersViewModel,
+    alarmsModel: AlarmsViewModel,
+    onShowNow: () -> Unit
+) {
     val sets by setsModel.sets.collectAsStateWithLifecycle()
     val timers by timersModel.timers.collectAsStateWithLifecycle()
+    val running by timersModel.running.collectAsStateWithLifecycle()
+    val waiting by timersModel.waiting.collectAsStateWithLifecycle()
     val alarms by alarmsModel.list.collectAsStateWithLifecycle()
     val errors = listOfNotNull(
         setsModel.error.collectAsStateWithLifecycle().value,
@@ -201,89 +215,116 @@ fun SetsScreen(setsModel: SetsViewModel, timersModel: TimersViewModel, alarmsMod
     var pickingTimer by remember { mutableStateOf<TimerClash?>(null) }
     var pickingAlarm by remember { mutableStateOf<AlarmClash?>(null) }
     val context = LocalContext.current
-    Column(Modifier.fillMaxSize()) {
-        Header(stringResource(R.string.sets).uppercase()) {
-            OutlinedButton(onClick = { editingSet = SetEditing.New }) { Text(stringResource(R.string.new_set)) }
+    val started = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    // Says what just started, with the way to it: the Sets tab shows no countdowns of its own.
+    val sayStarted = { message: String ->
+        scope.launch {
+            started.currentSnackbarData?.dismiss()
+            val result = started.showSnackbar(message, actionLabel = context.getString(R.string.show_now))
+            if (result == SnackbarResult.ActionPerformed) onShowNow()
         }
-        HorizontalDivider()
-        LazyColumn(Modifier.fillMaxSize()) {
-            items(errors) { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) }
-            items(setsDeleted, key = { "deleted-set/${it.id}" }) { set ->
-                Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                    DeletedWhileEdited(set.name, { setsModel.keepDeleted(set) }, { setsModel.restore(set) })
+        Unit
+    }
+    val noSet = stringResource(R.string.no_set)
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            Header(stringResource(R.string.sets).uppercase()) {
+                OutlinedButton(onClick = { editingSet = SetEditing.New }) { Text(stringResource(R.string.new_set)) }
+            }
+            HorizontalDivider()
+            LazyColumn(Modifier.fillMaxSize()) {
+                items(errors) { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) }
+                items(setsDeleted, key = { "deleted-set/${it.id}" }) { set ->
+                    Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        DeletedWhileEdited(set.name, { setsModel.keepDeleted(set) }, { setsModel.restore(set) })
+                    }
                 }
-            }
-            items(timersDeleted, key = { "deleted-timer/${it.id}" }) { timer ->
-                Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                    DeletedWhileEdited(timer.name, { timersModel.keepDeleted(timer) }, { timersModel.restore(timer) })
-                }
-            }
-            items(alarmsDeleted, key = { "deleted-alarm/${it.id}" }) { alarm ->
-                Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                    DeletedWhileEdited(
-                        alarmTitle(alarm.name, alarm.minuteOfDay),
-                        { alarmsModel.keepDeleted(alarm) },
-                        { alarmsModel.restore(alarm) }
-                    )
-                }
-            }
-            if (groups.isEmpty()) {
-                item { Text(stringResource(R.string.no_sets_yet), Modifier.padding(20.dp)) }
-            }
-            items(groups, key = ::groupKey) { group ->
-                val key = groupKey(group)
-                val setId = group.set?.id
-                SetSection(
-                    group,
-                    isOpen = open == key,
-                    hasNews = (listOfNotNull(setId) + group.timers.map { it.id } + group.alarms.map { it.alarm.id })
-                        .any { it in news },
-                    clash = setClashes.firstOrNull { it.setId == setId },
-                    onToggle = { open = if (open == key) null else key },
-                    onPickVersion = { pickingSet = it },
-                    onEditSet = { group.set?.let { editingSet = SetEditing.Existing(it) } },
-                    onAddTimer = { editingTimer = TimerEditing.New(setId) },
-                    onRunInOrder = { timersModel.startSeries(group.timers) },
-                    onAddAlarm = { editingAlarm = AlarmEditing.New(setId) }
-                ) {
-                    group.alarms.forEach { onPhone ->
-                        AlarmRow(
-                            onPhone,
-                            clash = alarmClashes.firstOrNull { it.alarmId == onPhone.alarm.id },
-                            isNew = onPhone.alarm.id in news,
-                            onPickVersion = { pickingAlarm = it },
-                            onEdit = { editingAlarm = AlarmEditing.Existing(onPhone.alarm) },
-                            onRingHere = { alarmsModel.setRingHere(onPhone.alarm, it) }
+                items(timersDeleted, key = { "deleted-timer/${it.id}" }) { timer ->
+                    Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        DeletedWhileEdited(
+                            timer.name,
+                            { timersModel.keepDeleted(timer) },
+                            { timersModel.restore(timer) }
                         )
                     }
-                    // Shown in the order they run in; the drag handle moves one, and the new order is saved at once.
-                    var order by remember(group.timers) { mutableStateOf(group.timers) }
-                    ReorderableColumn(
-                        list = order,
-                        onSettle = { from, to ->
-                            order = order.toMutableList().apply { add(to, removeAt(from)) }
-                            timersModel.reorder(order.map { it.id })
+                }
+                items(alarmsDeleted, key = { "deleted-alarm/${it.id}" }) { alarm ->
+                    Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        DeletedWhileEdited(
+                            alarmTitle(alarm.name, alarm.minuteOfDay),
+                            { alarmsModel.keepDeleted(alarm) },
+                            { alarmsModel.restore(alarm) }
+                        )
+                    }
+                }
+                if (groups.isEmpty()) {
+                    item { Text(stringResource(R.string.no_sets_yet), Modifier.padding(20.dp)) }
+                }
+                items(groups, key = ::groupKey) { group ->
+                    val key = groupKey(group)
+                    val setId = group.set?.id
+                    SetSection(
+                        group,
+                        isOpen = open == key,
+                        hasNews = (listOfNotNull(setId) + group.timers.map { it.id } + group.alarms.map { it.alarm.id })
+                            .any { it in news },
+                        clash = setClashes.firstOrNull { it.setId == setId },
+                        onToggle = { open = if (open == key) null else key },
+                        onPickVersion = { pickingSet = it },
+                        onEditSet = { group.set?.let { editingSet = SetEditing.Existing(it) } },
+                        onAddTimer = { editingTimer = TimerEditing.New(setId) },
+                        onRunInOrder = {
+                            timersModel.startSeries(group.timers)
+                            sayStarted(context.getString(R.string.running_in_order, group.set?.name ?: noSet))
+                        },
+                        onAddAlarm = { editingAlarm = AlarmEditing.New(setId) }
+                    ) {
+                        group.alarms.forEach { onPhone ->
+                            AlarmRow(
+                                onPhone,
+                                clash = alarmClashes.firstOrNull { it.alarmId == onPhone.alarm.id },
+                                isNew = onPhone.alarm.id in news,
+                                onPickVersion = { pickingAlarm = it },
+                                onEdit = { editingAlarm = AlarmEditing.Existing(onPhone.alarm) },
+                                onRingHere = { alarmsModel.setRingHere(onPhone.alarm, it) }
+                            )
                         }
-                    ) { _, timer, isDragging ->
-                        key(timer.id) {
-                            ReorderableItem {
-                                TimerRow(
-                                    timer,
-                                    clash = timerClashes.firstOrNull { it.timerId == timer.id },
-                                    isNew = timer.id in news,
-                                    isDragging = isDragging,
-                                    handle = Modifier.draggableHandle(),
-                                    onPickVersion = { pickingTimer = it },
-                                    onEdit = { editingTimer = TimerEditing.Existing(timer) },
-                                    onStart = { timersModel.start(timer) }
-                                )
+                        // Shown in the order they run in; the drag handle moves one, and the new order is saved at once.
+                        var order by remember(group.timers) { mutableStateOf(group.timers) }
+                        ReorderableColumn(
+                            list = order,
+                            onSettle = { from, to ->
+                                order = order.toMutableList().apply { add(to, removeAt(from)) }
+                                timersModel.reorder(order.map { it.id })
+                            }
+                        ) { _, timer, isDragging ->
+                            key(timer.id) {
+                                ReorderableItem {
+                                    TimerRow(
+                                        timer,
+                                        clash = timerClashes.firstOrNull { it.timerId == timer.id },
+                                        isNew = timer.id in news,
+                                        isDragging = isDragging,
+                                        handle = Modifier.draggableHandle(),
+                                        onPickVersion = { pickingTimer = it },
+                                        onEdit = { editingTimer = TimerEditing.Existing(timer) },
+                                        run = running.firstOrNull { it.timerId == timer.id },
+                                        isWaiting = waiting.any { it.timerId == timer.id },
+                                        onStart = {
+                                            timersModel.start(timer)
+                                            sayStarted(context.getString(R.string.started_named, timer.name))
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
                 }
+                item { Spacer(Modifier.height(24.dp)) }
             }
-            item { Spacer(Modifier.height(24.dp)) }
         }
+        SnackbarHost(started, Modifier.align(Alignment.BottomCenter))
     }
     pickingSet?.let { clash ->
         VersionsDialog(
@@ -378,6 +419,7 @@ fun SetsScreen(setsModel: SetsViewModel, timersModel: TimersViewModel, alarmsMod
     }
     when (val what = editingSet) {
         null -> Unit
+
         SetEditing.New -> SetEditor(
             existing = null,
             canShare = setsModel.household != null,
@@ -388,6 +430,7 @@ fun SetsScreen(setsModel: SetsViewModel, timersModel: TimersViewModel, alarmsMod
             onDelete = null,
             onDismiss = { editingSet = null }
         )
+
         is SetEditing.Existing -> SetEditor(
             existing = what.set,
             canShare = setsModel.household != null || what.set.household != null,
@@ -495,7 +538,7 @@ private fun SetSection(
 
 /**
  * A saved timer inside its set: tap it to change it, the play button to start it, or drag [handle] to move it
- * up or down the set's order.
+ * up or down the set's order. While it runs ([run]), or waits its turn in a series, the row says so.
  */
 @Composable
 private fun TimerRow(
@@ -504,6 +547,8 @@ private fun TimerRow(
     isNew: Boolean,
     isDragging: Boolean,
     handle: Modifier,
+    run: RunningTimer?,
+    isWaiting: Boolean,
     onPickVersion: (TimerClash) -> Unit,
     onEdit: () -> Unit,
     onStart: () -> Unit
@@ -531,6 +576,11 @@ private fun TimerRow(
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            when {
+                run?.ringing == true -> RunMark(stringResource(R.string.times_up))
+                run != null -> RunMark(stringResource(R.string.running_left, countdown(run.endsAtMs)))
+                isWaiting -> RunMark(stringResource(R.string.up_next))
+            }
             clash?.let { VersionsMarker { onPickVersion(it) } }
             if (isNew) NewMark()
         }
@@ -541,6 +591,12 @@ private fun TimerRow(
             )
         }
     }
+}
+
+/** What a timer in a set is doing right now, in the accent colour so it stands out from its length. */
+@Composable
+private fun RunMark(text: String) {
+    Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
 }
 
 /** An alarm inside its set: tap it to change it; the switch says whether it rings on this phone. */

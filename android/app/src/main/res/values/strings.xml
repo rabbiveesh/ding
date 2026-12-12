@@ -12,7 +12,6 @@
     <string name="channel_running">Running timers</string>
     <string name="channel_ringing">Ringing timers</string>
     <string name="allow">Allow</string>
-    <string name="recent_header">Recent</string>
     <string name="save_this_timer_often">You run this often. Save it as a timer?</string>
     <string name="not_now">Not now</string>
     <string name="name_this_timer">Name this timer</string>
@@ -154,6 +153,11 @@
     <string name="up_next">Up next</string>
     <string name="starts_in">in %1$s</string>
     <string name="call_off_the_rest">Call off the rest</string>
+    <!-- Starting from the Sets tab -->
+    <string name="started_named">%1$s started</string>
+    <string name="running_in_order">%1$s: running in order</string>
+    <string name="show_now">Show</string>
+    <string name="running_left">Running, %1$s left</string>
     <string name="open_mark" translatable="false">+</string>
     <string name="close_mark" translatable="false">−</string>
     <string name="summary_separator" translatable="false">" · "</string>

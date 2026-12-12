@@ -65,18 +65,19 @@ class MainActivity : ComponentActivity() {
                         val current by nav.currentBackStackEntryAsState()
                         val setsHaveNews by timers.setsHaveNews.collectAsStateWithLifecycle()
                         val tab = Tab.entries.firstOrNull { it.route == current?.destination?.route }
+                        val goTo = { picked: Tab ->
+                            nav.navigate(picked.route) {
+                                popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        }
                         // Each tab keeps clear of the status bar itself; the tab bar, of the navigation bar.
                         Scaffold(
                             contentWindowInsets = WindowInsets(0),
                             bottomBar = {
                                 if (tab != null) {
-                                    Tabs(tab, setsHaveNews) { picked ->
-                                        nav.navigate(picked.route) {
-                                            popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                                            launchSingleTop = true
-                                            restoreState = true
-                                        }
-                                    }
+                                    Tabs(tab, setsHaveNews, onPick = goTo)
                                 }
                             }
                         ) { padding ->
@@ -90,7 +91,9 @@ class MainActivity : ComponentActivity() {
                                 exitTransition = { ExitTransition.None }
                             ) {
                                 composable(Tab.NOW.route) { NowScreen(timers, onOpenSync = { nav.navigate(SYNC) }) }
-                                composable(Tab.SETS.route) { SetsScreen(sets, timers, alarms) }
+                                composable(Tab.SETS.route) {
+                                    SetsScreen(sets, timers, alarms, onShowNow = { goTo(Tab.NOW) })
+                                }
                                 composable(SYNC) { SyncScreen(onBack = { nav.popBackStack() }) }
                             }
                         }

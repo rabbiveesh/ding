@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.ding.core.DingException
 import app.ding.core.Kind
+import app.ding.core.OneTap
 import app.ding.core.Recent
 import app.ding.core.RecentBook
 import app.ding.core.RunningTimer
@@ -14,6 +15,7 @@ import app.ding.core.Timer
 import app.ding.core.TimerBook
 import app.ding.core.TimerClash
 import app.ding.core.TimerVersion
+import app.ding.core.oneTaps as oneTapRow
 import app.ding.running.Rings
 import app.ding.running.RunningTimers
 import kotlinx.coroutines.flow.Flow
@@ -118,6 +120,11 @@ class TimersViewModel(
         running.map { runs.widget(book.timers()).quickStartsSecs }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), runs.widget(book.timers()).quickStartsSecs)
 
+    /** The one row of one-tap starts: the recents, then the usual durations no recent already starts. */
+    val oneTaps: StateFlow<List<OneTap>> =
+        combine(recents, quickStarts, ::oneTapRow)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), oneTapRow(recents.value, quickStarts.value))
+
     /** Saves a new timer, in the set [setId] (or in none). */
     fun add(name: String, minutes: UInt, setId: String?) = edit { book.addTimer(name, minutes * 60u, setId, now()) }
 
@@ -139,8 +146,8 @@ class TimersViewModel(
     /** Calls off the steps of series that haven't started yet. */
     fun callOffWaiting() = edit { waiting.value.forEach { runs.stop(it.runId) } }
 
-    /** Runs a recent again, under the same name and for the same length. */
-    fun start(recent: Recent) = edit { runs.startOneOff(recent.name, recent.durationSecs) }
+    /** Runs a one-tap start: again under the same name, for the same length. */
+    fun start(tap: OneTap) = edit { runs.startOneOff(tap.name, tap.durationSecs) }
 
     /** Saves a recent as a timer named [name], in the set [setId] (or in none). */
     fun save(recent: Recent, name: String, setId: String?) = edit {
