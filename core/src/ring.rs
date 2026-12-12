@@ -7,14 +7,14 @@ use serde::{Deserialize, Serialize};
 use crate::sets::Set;
 use crate::timers::Timer;
 
-/// A sound to ring with.
+/// A sound to ring with. Every one rings the same on every phone the set reaches: there is
+/// no way to name a file that is only on one phone (a ringtone picked from the phone is
+/// imported first). Whatever the phone's alarm sound is counts, by design, as the same sound.
 #[derive(uniffi::Enum, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
-#[serde(tag = "kind", rename_all = "camelCase")]
+#[serde(tag = "kind", rename_all = "camelCase", from = "StoredSound")]
 pub enum Sound {
     /// Whatever the phone's alarm sound is.
     PhoneAlarm,
-    /// A ringtone on the phone, by its content URI.
-    Phone { uri: String },
     /// One of the sounds that come with the app, by its id.
     Bundled { id: String },
     /// A stretch (a clip) of a sound the user imported, by the hash of its compressed
@@ -25,6 +25,44 @@ pub enum Sound {
         start_ms: u32,
         end_ms: u32,
     },
+}
+
+/// A sound as storage may hold it: every kind ever saved, including those no longer made.
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+enum StoredSound {
+    PhoneAlarm,
+    /// A ringtone on the phone that picked it, by its content URI: saved by versions that
+    /// didn't import ringtones. It names a file other phones don't have, so it reads as the
+    /// phone's alarm sound everywhere.
+    Phone {},
+    Bundled {
+        id: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    Imported {
+        hash: String,
+        start_ms: u32,
+        end_ms: u32,
+    },
+}
+
+impl From<StoredSound> for Sound {
+    fn from(stored: StoredSound) -> Self {
+        match stored {
+            StoredSound::PhoneAlarm | StoredSound::Phone {} => Sound::PhoneAlarm,
+            StoredSound::Bundled { id } => Sound::Bundled { id },
+            StoredSound::Imported {
+                hash,
+                start_ms,
+                end_ms,
+            } => Sound::Imported {
+                hash,
+                start_ms,
+                end_ms,
+            },
+        }
+    }
 }
 
 /// How the phone vibrates while ringing.
@@ -146,8 +184,8 @@ mod tests {
 
     #[test]
     fn a_timer_with_its_own_sound_rings_with_it_and_still_vibrates_like_its_set() {
-        let own = Sound::Phone {
-            uri: "content://ring/1".to_string(),
+        let own = Sound::Bundled {
+            id: "bell".to_string(),
         };
         let ring = ring_for(
             Some("t1"),
@@ -177,6 +215,33 @@ mod tests {
             let pattern = vibration_pattern(vibration);
             let vibrates = pattern.iter().skip(1).step_by(2).any(|&on| on > 0);
             assert_eq!(vibrates, vibration != Vibration::None, "{vibration:?}");
+        }
+    }
+
+    #[test]
+    fn a_ringtone_saved_by_an_older_version_rings_as_the_phones_alarm_sound_everywhere() {
+        let old = r#"{"kind":"phone","uri":"content://media/external/audio/media/110963"}"#;
+        assert_eq!(
+            serde_json::from_str::<Sound>(old).unwrap(),
+            Sound::PhoneAlarm
+        );
+    }
+
+    #[test]
+    fn every_sound_reads_back_as_saved() {
+        for sound in [
+            Sound::PhoneAlarm,
+            Sound::Bundled {
+                id: "bell".to_string(),
+            },
+            Sound::Imported {
+                hash: "ab".to_string(),
+                start_ms: 1,
+                end_ms: 2,
+            },
+        ] {
+            let json = serde_json::to_string(&sound).unwrap();
+            assert_eq!(serde_json::from_str::<Sound>(&json).unwrap(), sound);
         }
     }
 }

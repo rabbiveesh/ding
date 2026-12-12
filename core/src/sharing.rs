@@ -537,6 +537,26 @@ mod tests {
     }
 
     #[test]
+    fn a_set_left_in_a_household_the_user_has_left_moves_to_the_one_they_are_in() {
+        let them = Phone::new("them", "b");
+        let theirs = them.set("Theirs");
+        // Shared with a household of their own, which they then left for ours.
+        them.sets
+            .share(theirs.id.clone(), Some("their-own".to_string()), 2.0)
+            .unwrap();
+        them.view();
+        assert!(
+            them.set_names().is_empty(),
+            "hidden while in a household they left"
+        );
+
+        assert_eq!(them.sets.rehome_strays(3.0).unwrap(), 1);
+        assert_eq!(them.set_names(), ["Theirs"]);
+        assert_eq!(them.sets.sets()[0].household.as_deref(), Some(HOME));
+        assert_eq!(them.sets.rehome_strays(4.0).unwrap(), 0);
+    }
+
+    #[test]
     fn signed_out_everything_on_the_phone_shows() {
         let cloud = FakeCloud::new();
         let (me, them) = (Phone::new("me", "a"), Phone::new("them", "b"));

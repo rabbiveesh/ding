@@ -26,13 +26,15 @@ class SyncWorker(context: Context, params: WorkerParameters) : Worker(context, p
         val books = app.books as? OpenedBooks.Ready ?: return Result.success()
         SyncStatus.set(SyncStatus.Syncing)
         return try {
-            val households = try {
+            // Fresh from the cloud, or (offline) as last known.
+            val fresh = try {
                 Households(Firebase.firestore, user.uid, user.email.orEmpty()).mine().map { it.id }
             } catch (_: ExecutionException) {
-                lastKnownHouseholds(app, user.uid)
+                null
             } catch (_: TimeoutException) {
-                lastKnownHouseholds(app, user.uid)
+                null
             }
+            val households = fresh ?: lastKnownHouseholds(app, user.uid)
             val spaces = listOf(Space.User(user.uid)) + households.map { Space.Household(it) }
             val report = books.syncer.sync(
                 FirestoreCloud(Firebase.firestore, user.uid),
@@ -41,6 +43,15 @@ class SyncWorker(context: Context, params: WorkerParameters) : Worker(context, p
             )
             // Who the other devices belong to may have arrived with the pull.
             app.viewAs(user.uid, households)
+            // Sets of the user's left in a household they've left find a home again; only
+            // when the list of households is fresh, so a stale one never moves anything.
+            if (fresh != null && books.sets.rehomeStrays(System.currentTimeMillis().toDouble()) > 0u) {
+                books.syncer.sync(
+                    FirestoreCloud(Firebase.firestore, user.uid),
+                    spaces,
+                    System.currentTimeMillis().toDouble()
+                )
+            }
             app.tookIn()
             SyncStatus.set(SyncStatus.Synced(System.currentTimeMillis(), report.needsUpdate))
             Result.success()

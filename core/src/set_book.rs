@@ -165,6 +165,38 @@ impl SetBook {
         })
     }
 
+    /// The user's own sets shared with a household they are no longer in (say one they
+    /// started alone and left by joining someone else's) move to the household they are in
+    /// now, or, in none or several, back to private. Returns how many moved.
+    pub fn rehome_strays(&self, at_ms: f64) -> Result<u32, DingError> {
+        let Some(viewer) = self.sharing.viewer() else {
+            return Ok(0);
+        };
+        let home = match viewer.households.len() {
+            1 => viewer.households.iter().next().cloned(),
+            _ => None,
+        };
+        self.log().save(at_ms, |changes| {
+            let made_by = made_by(changes, |_| false);
+            let edits: Vec<_> = sets(changes)
+                .into_iter()
+                .filter(|s| {
+                    s.household
+                        .as_ref()
+                        .is_some_and(|h| !viewer.households.contains(h))
+                })
+                .filter(|s| {
+                    made_by
+                        .get(&s.id)
+                        .is_some_and(|d| viewer.devices.contains(d))
+                })
+                .flat_map(|s| edits_of(&s.id, [Edit::Set(SetEdit::Household(home.clone()))]))
+                .collect();
+            let moved = edits.len() as u32;
+            Ok((edits, moved))
+        })
+    }
+
     /// Deletes a set. Its timers stay, in no set.
     pub fn delete_set(&self, id: String, at_ms: f64) -> Result<(), DingError> {
         self.log()
