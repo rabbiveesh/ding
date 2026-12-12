@@ -52,7 +52,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.ding.R
-import app.ding.core.OneTap
 import app.ding.core.Recent
 import app.ding.core.RunningTimer
 import app.ding.core.SaveSuggestion
@@ -98,7 +97,7 @@ fun NowScreen(viewModel: TimersViewModel, onOpenSync: () -> Unit) {
                     Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    oneTaps.forEach { tap -> Chip(oneTapLabel(tap)) { viewModel.start(tap) } }
+                    oneTaps.forEach { tap -> Chip(nameAndLength(tap.name, tap.durationSecs)) { viewModel.start(tap) } }
                 }
             }
             AlertPermissions()
@@ -173,8 +172,8 @@ private fun Chip(label: String, modifier: Modifier = Modifier, onClick: () -> Un
 }
 
 /** "Eggs 7 min", or just "7 min" for one that ran without a name. */
-private fun oneTapLabel(tap: OneTap): String =
-    listOfNotNull(tap.name, formatDuration(tap.durationSecs)).joinToString(" ")
+private fun nameAndLength(name: String?, secs: UInt): String =
+    listOfNotNull(name, formatDuration(secs)).joinToString(" ")
 
 /**
  * A running (or ringing) timer: its name and countdown across the card, and its buttons in a row
@@ -272,7 +271,7 @@ private fun KeepSuggestion(recent: Recent, sets: List<Set>, onKeep: (setId: Stri
                 Text(
                     stringResource(
                         R.string.length_and_times_run,
-                        recentLabel(recent),
+                        nameAndLength(recent.name, recent.durationSecs),
                         pluralStringResource(R.plurals.times_run, runs, runs)
                     ),
                     style = MaterialTheme.typography.titleMedium

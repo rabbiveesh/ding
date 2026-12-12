@@ -122,7 +122,7 @@ class TimersViewModel(
 
     /** The one row of one-tap starts: the recents, then the usual durations no recent already starts. */
     val oneTaps: StateFlow<List<OneTap>> =
-        combine(recents, quickStarts, ::oneTapRow)
+        combine(recents, quickStarts) { recent, usual -> oneTapRow(recent, usual) }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), oneTapRow(recents.value, quickStarts.value))
 
     /** Saves a new timer, in the set [setId] (or in none). */
