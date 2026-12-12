@@ -79,8 +79,6 @@
         <item quantity="other">%d saved items couldn\'t be read. Updating the app may fix this.</item>
     </plurals>
     <!-- Imported sounds -->
-    <string name="ringtone_stays_here">Ding can\'t copy that ringtone, so only this phone will ring with it. To share it, use \"Import a sound…\" and pick its file.</string>
-    <string name="sound_on_another_phone">A ringtone on another phone (rings here with the default)</string>
     <string name="sound_clip">%1$s, %2$s–%3$s</string>
     <string name="import_sound">Import a sound…</string>
     <string name="importing_sound">Compressing the sound…</string>

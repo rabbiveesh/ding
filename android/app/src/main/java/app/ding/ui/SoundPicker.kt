@@ -34,7 +34,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.core.content.IntentCompat
-import androidx.core.net.toUri
 import androidx.media3.common.C
 import androidx.media3.exoplayer.ExoPlayer
 import app.ding.R
@@ -46,6 +45,7 @@ import app.ding.sounds.BundledSound
 import app.ding.sounds.SoundImport
 import app.ding.sounds.formatClipTime
 import app.ding.sounds.playable
+import app.ding.sounds.ringtoneTitle
 import app.ding.sounds.title
 import app.ding.sounds.uri
 import kotlinx.coroutines.launch
@@ -86,22 +86,17 @@ fun SoundPicker(current: Sound?, inheritLabel: String?, onPick: (Sound?) -> Unit
             importing = false
         }
     }
-    val staysHere = stringResource(R.string.ringtone_stays_here)
-    // A ringtone from the phone is imported, so it rings on the other phones too. If it
-    // can't be read, it stays a ringtone of this phone (which the others ring as the default).
+    // A ringtone from the phone is imported, so it rings the same on every phone; one Ding
+    // can't read can't be chosen (a sound only one phone has can't be saved at all).
     val pickFromPhone = rememberLauncherForActivityResult(PickRingtone) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         preview.stop()
         scope.launch {
             importing = true
             importProblem = null
-            when (val result = importSound(context, uri, Sound.Phone(uri.toString()).title(context))) {
+            when (val result = importSound(context, uri, ringtoneTitle(context, uri))) {
                 is Imported.Done -> onPick(Sound.Imported(result.sound.hash, 0u, result.sound.durationMs))
-                is Imported.Failed -> {
-                    // Still choosable for this phone, with why it won't travel.
-                    chosen = Sound.Phone(uri.toString())
-                    importProblem = staysHere
-                }
+                is Imported.Failed -> importProblem = result.message
             }
             importing = false
         }
@@ -110,8 +105,6 @@ fun SoundPicker(current: Sound?, inheritLabel: String?, onPick: (Sound?) -> Unit
         if (inheritLabel != null) add(null to inheritLabel)
         add(Sound.PhoneAlarm to Sound.PhoneAlarm.title(context))
         BundledSound.entries.forEach { add(it.sound() to stringResource(it.title)) }
-        (current as? Sound.Phone)?.let { add(it to it.title(context)) }
-        (chosen as? Sound.Phone)?.takeIf { it != current }?.let { add(it to it.title(context)) }
         (current as? Sound.Imported)?.let { add(it to it.title(context)) }
     }
     AlertDialog(
@@ -136,7 +129,7 @@ fun SoundPicker(current: Sound?, inheritLabel: String?, onPick: (Sound?) -> Unit
                         Text(label)
                     }
                 }
-                TextButton(onClick = { pickFromPhone.launch((chosen as? Sound.Phone)?.uri?.toUri()) }) {
+                TextButton(onClick = { pickFromPhone.launch(null) }) {
                     Text(stringResource(R.string.sound_from_phone))
                 }
                 if (imported.isNotEmpty()) {
