@@ -22,9 +22,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
@@ -675,11 +672,11 @@ private fun SetEditor(
     var vibration by rememberSaveable { mutableStateOf(existing?.vibration ?: Vibration.STANDARD) }
     var pickingSound by remember { mutableStateOf(false) }
     var shared by rememberSaveable { mutableStateOf(existing?.household != null) }
-    AlertDialog(
+    DingDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(if (existing == null) R.string.new_set else R.string.edit_set)) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        title = stringResource(if (existing == null) R.string.new_set else R.string.edit_set),
+        content = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },

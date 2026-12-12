@@ -3,10 +3,7 @@ package app.ding.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -59,11 +56,11 @@ fun TimerEditor(
     var pinned by rememberSaveable { mutableStateOf(timer?.pinned ?: false) }
     var pickingSound by remember { mutableStateOf(false) }
     val parsedMinutes = minutes.toUIntOrNull()?.takeIf { it > 0u }
-    AlertDialog(
+    DingDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(if (timer == null) R.string.new_timer else R.string.edit_timer)) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        title = stringResource(if (timer == null) R.string.new_timer else R.string.edit_timer),
+        content = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
