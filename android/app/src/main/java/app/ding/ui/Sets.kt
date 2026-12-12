@@ -29,7 +29,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -524,12 +523,17 @@ private fun TimerRow(
             modifier = handle.size(32.dp),
             tint = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        // The length goes under the name, not beside it, so a long name and a long length never fight for width.
         Column(Modifier.weight(1f)) {
             Text(timer.name, style = MaterialTheme.typography.titleMedium)
+            Text(
+                formatDuration(timer.durationSecs),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             clash?.let { VersionsMarker { onPickVersion(it) } }
             if (isNew) NewMark()
         }
-        Text(formatDuration(timer.durationSecs), style = MaterialTheme.typography.titleLarge.copy(fontFamily = Numbers))
         FilledIconButton(onClick = onStart, modifier = Modifier.size(48.dp), shape = MaterialTheme.shapes.small) {
             Icon(
                 painterResource(R.drawable.ic_play),
@@ -572,7 +576,7 @@ private fun AlarmRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Column(Modifier.weight(1f)) {
-            Text(formatTimeOfDay(alarm.minuteOfDay), style = MaterialTheme.typography.displaySmall)
+            BigNumber(formatTimeOfDay(alarm.minuteOfDay), BigNumbers.clock, MaterialTheme.colorScheme.onSurface)
             Text(
                 details.joinToString(stringResource(R.string.list_separator)),
                 style = MaterialTheme.typography.bodySmall,
@@ -623,24 +627,24 @@ private fun SetEditor(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                ListItem(
-                    modifier = Modifier.clickable { pickingSound = true },
-                    headlineContent = { Text(stringResource(R.string.sound)) },
-                    supportingContent = { Text(sound.title(context)) }
+                ChoiceRow(
+                    headline = stringResource(R.string.sound),
+                    onClick = { pickingSound = true },
+                    supporting = sound.title(context)
                 )
                 Text(stringResource(R.string.vibration), style = MaterialTheme.typography.titleSmall)
                 vibrations().forEach { option ->
-                    ListItem(
-                        modifier = Modifier.clickable { vibration = option },
-                        leadingContent = { RadioButton(selected = option == vibration, onClick = null) },
-                        headlineContent = { Text(stringResource(option.title())) }
+                    ChoiceRow(
+                        headline = stringResource(option.title()),
+                        onClick = { vibration = option },
+                        leading = { RadioButton(selected = option == vibration, onClick = null) }
                     )
                 }
                 if (canShare) {
-                    ListItem(
-                        modifier = Modifier.clickable { shared = !shared },
-                        headlineContent = { Text(stringResource(R.string.share_set)) },
-                        trailingContent = { Switch(checked = shared, onCheckedChange = { shared = it }) }
+                    ChoiceRow(
+                        headline = stringResource(R.string.share_set),
+                        onClick = { shared = !shared },
+                        trailing = { Switch(checked = shared, onCheckedChange = { shared = it }) }
                     )
                 }
                 if (onDelete != null) {

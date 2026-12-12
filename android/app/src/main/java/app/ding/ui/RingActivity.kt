@@ -107,7 +107,7 @@ private fun RingingAlarm(alarm: app.ding.core.RingingAlarm, alarms: PhoneAlarms)
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.tertiary
         )
-        Text(formatTimeOfDay(alarm.minuteOfDay), style = MaterialTheme.typography.displayLarge)
+        BigNumber(formatTimeOfDay(alarm.minuteOfDay), BigNumbers.ringing, MaterialTheme.colorScheme.onSurface)
         alarm.name?.let { Text(it, style = MaterialTheme.typography.headlineMedium) }
         Spacer(Modifier.height(24.dp))
         RingButtons(

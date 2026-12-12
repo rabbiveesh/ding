@@ -1,7 +1,6 @@
 package app.ding.ui
 
 import android.text.format.DateFormat
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -11,7 +10,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -219,16 +217,16 @@ fun AlarmEditor(
                 )
                 Text(stringResource(R.string.set), style = MaterialTheme.typography.titleSmall)
                 (listOf(null) + sets).forEach { set ->
-                    ListItem(
-                        modifier = Modifier.clickable { setId = set?.id },
-                        leadingContent = { RadioButton(selected = set?.id == setId, onClick = null) },
-                        headlineContent = { Text(set?.name ?: stringResource(R.string.no_set)) }
+                    ChoiceRow(
+                        headline = set?.name ?: stringResource(R.string.no_set),
+                        onClick = { setId = set?.id },
+                        leading = { RadioButton(selected = set?.id == setId, onClick = null) }
                     )
                 }
-                ListItem(
-                    modifier = Modifier.clickable { pickingSound = true },
-                    headlineContent = { Text(stringResource(R.string.sound)) },
-                    supportingContent = { Text(sound?.title(context) ?: stringResource(R.string.sound_of_set)) }
+                ChoiceRow(
+                    headline = stringResource(R.string.sound),
+                    onClick = { pickingSound = true },
+                    supporting = sound?.title(context) ?: stringResource(R.string.sound_of_set)
                 )
                 if (onDelete != null) {
                     TextButton(onClick = onDelete, modifier = Modifier.align(Alignment.End)) {

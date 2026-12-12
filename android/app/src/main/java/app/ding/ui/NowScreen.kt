@@ -1,5 +1,7 @@
 package app.ding.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
@@ -71,6 +74,7 @@ fun NowScreen(viewModel: TimersViewModel, onOpenSync: () -> Unit) {
     val quickStarts by viewModel.quickStarts.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
     var naming by remember { mutableStateOf<Pair<Recent, String?>?>(null) }
+    var padTapped by rememberSaveable { mutableStateOf(false) }
     LifecycleResumeEffect(Unit) {
         viewModel.refreshSets()
         viewModel.checkNews()
@@ -122,7 +126,17 @@ fun NowScreen(viewModel: TimersViewModel, onOpenSync: () -> Unit) {
                 }
             }
         }
-        NumberPad(quickStarts, onStart = viewModel::startOneOff)
+        // The pad folds away so what's going has the room, unless there's nothing else to show.
+        NumberPad(
+            open = padTapped || (running.isEmpty() && waiting.isEmpty() && recents.isEmpty()),
+            onOpen = { padTapped = true },
+            onClose = { padTapped = false }.takeIf { padTapped },
+            quickStarts = quickStarts,
+            onStart = { name, minutes ->
+                viewModel.startOneOff(name, minutes)
+                padTapped = false
+            }
+        )
     }
     naming?.let { (recent, setId) ->
         NameDialog(
@@ -160,49 +174,56 @@ private fun Chip(label: String, modifier: Modifier = Modifier, onClick: () -> Un
         shape = RoundedCornerShape(50),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)
-    ) { Text(label, style = MaterialTheme.typography.labelMedium) }
+    ) { Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false) }
 }
 
 /** "Eggs 7 min", or just "7 min" for one that ran without a name. */
 private fun recentLabel(recent: Recent): String =
     listOfNotNull(recent.name, formatDuration(recent.durationSecs)).joinToString(" ")
 
+/**
+ * A running (or ringing) timer: its name and countdown across the card, and its buttons in a row
+ * under them, each half the width, so neither squeezes the countdown on a narrow phone.
+ */
 @Composable
 private fun Running(timer: RunningTimer, onAddMinute: () -> Unit, onStop: () -> Unit) {
     val ringing = timer.ringing
     val colors = MaterialTheme.colorScheme
-    Row(
+    val ink = if (ringing) colors.onPrimary else colors.onSurface
+    Column(
         Modifier
             .fillMaxWidth()
             .border(1.dp, colors.primary, MaterialTheme.shapes.small)
             .background(if (ringing) colors.primary else colors.surface, MaterialTheme.shapes.small)
-            .padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        val ink = if (ringing) colors.onPrimary else colors.onSurface
-        Column(Modifier.weight(1f)) {
-            Text(displayName(timer), style = MaterialTheme.typography.titleMedium, color = ink)
+        Text(displayName(timer), style = MaterialTheme.typography.titleMedium, color = ink)
+        if (ringing) {
             Text(
-                if (ringing) stringResource(R.string.times_up).uppercase() else countdown(timer.endsAtMs),
-                style = if (ringing) MaterialTheme.typography.titleLarge else MaterialTheme.typography.displaySmall,
-                color = if (ringing) ink else colors.primary
+                stringResource(R.string.times_up).uppercase(),
+                style = MaterialTheme.typography.titleLarge,
+                color = ink
             )
+        } else {
+            BigNumber(countdown(timer.endsAtMs), BigNumbers.countdown, colors.primary)
         }
-        OutlinedButton(
-            onClick = onAddMinute,
-            modifier = Modifier.height(52.dp),
-            border = BorderStroke(1.dp, if (ringing) colors.onPrimary else colors.outline),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = ink)
-        ) { Text(stringResource(R.string.add_minute)) }
-        Button(
-            onClick = onStop,
-            modifier = Modifier.height(52.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = if (ringing) colors.onPrimary else colors.primary,
-                contentColor = if (ringing) colors.primary else colors.onPrimary
-            )
-        ) { Text(stringResource(if (ringing) R.string.dismiss_timer else R.string.stop_timer)) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = onAddMinute,
+                modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+                border = BorderStroke(1.dp, if (ringing) colors.onPrimary else colors.outline),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = ink)
+            ) { Text(stringResource(R.string.add_minute)) }
+            Button(
+                onClick = onStop,
+                modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (ringing) colors.onPrimary else colors.primary,
+                    contentColor = if (ringing) colors.primary else colors.onPrimary
+                )
+            ) { Text(stringResource(if (ringing) R.string.dismiss_timer else R.string.stop_timer)) }
+        }
     }
 }
 
@@ -287,11 +308,19 @@ private fun KeepSuggestion(recent: Recent, sets: List<Set>, onKeep: (setId: Stri
 }
 
 /**
- * The kitchen-dial number pad: the minutes typed so far, the usual durations as one tap, the
- * keys, and Start. A name is optional, behind "+ name".
+ * The kitchen-dial number pad: the usual durations as one tap, then, once [open], the minutes
+ * typed so far, the keys, and Start. A name is optional, behind "+ name". Folded, it is the
+ * usual durations and a button that opens it; [onClose] (back) folds it again when it was opened
+ * by a tap.
  */
 @Composable
-private fun NumberPad(quickStarts: List<UInt>, onStart: (name: String, minutes: UInt) -> Unit) {
+private fun NumberPad(
+    open: Boolean,
+    onOpen: () -> Unit,
+    onClose: (() -> Unit)?,
+    quickStarts: List<UInt>,
+    onStart: (name: String, minutes: UInt) -> Unit
+) {
     var digits by rememberSaveable { mutableStateOf("") }
     var name by rememberSaveable { mutableStateOf("") }
     var naming by rememberSaveable { mutableStateOf(false) }
@@ -303,81 +332,93 @@ private fun NumberPad(quickStarts: List<UInt>, onStart: (name: String, minutes: 
         name = ""
         naming = false
     }
+    BackHandler(enabled = open && onClose != null) { onClose?.invoke() }
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text(
-                digits.ifEmpty { "0" },
-                style = MaterialTheme.typography.displayLarge,
-                color = if (digits.isEmpty()) colors.outline else colors.onSurface
-            )
-            Text(
-                stringResource(R.string.minutes_short),
-                style = MaterialTheme.typography.titleLarge,
-                color = colors.onSurfaceVariant,
-                modifier = Modifier.padding(start = 8.dp, bottom = 12.dp).weight(1f)
-            )
-            if (!naming) {
-                TextButton(onClick = { naming = true }) { Text(stringResource(R.string.add_name)) }
-            }
-        }
-        if (naming) {
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it },
-                label = { Text(stringResource(R.string.timer_name_optional)) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        // Sized to their labels and scrolled sideways, so a long one never squeezes or wraps.
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             quickStarts.forEach { secs ->
-                Chip(formatDuration(secs), Modifier.weight(1f)) { start(secs / 60u) }
+                Chip(formatDuration(secs)) { start(secs / 60u) }
             }
         }
-        listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9")).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                row.forEach { digit ->
-                    Key(Modifier.weight(1f), onClick = { if (digits.length < MAX_DIGITS) digits += digit }) {
-                        Text(digit, style = MaterialTheme.typography.headlineMedium.copy(fontFamily = Numbers))
+        AnimatedVisibility(open) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    BigNumber(
+                        digits.ifEmpty { "0" },
+                        BigNumbers.typed,
+                        if (digits.isEmpty()) colors.outline else colors.onSurface
+                    )
+                    Text(
+                        stringResource(R.string.minutes_short),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = colors.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 8.dp, bottom = 16.dp).weight(1f)
+                    )
+                    if (!naming) {
+                        TextButton(onClick = { naming = true }) { Text(stringResource(R.string.add_name)) }
                     }
+                }
+                if (naming) {
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        label = { Text(stringResource(R.string.timer_name_optional)) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9")).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        row.forEach { digit ->
+                            Key(Modifier.weight(1f), onClick = { if (digits.length < MAX_DIGITS) digits += digit }) {
+                                Text(digit, style = MaterialTheme.typography.headlineMedium.copy(fontFamily = Numbers))
+                            }
+                        }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Key(Modifier.weight(1f), onClick = { digits = "" }) {
+                        Text(
+                            stringResource(R.string.clear),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    }
+                    // No leading zeros: "0" only adds to a number already started.
+                    val canAddZero = digits.isNotEmpty() && digits.length < MAX_DIGITS
+                    Key(Modifier.weight(1f), onClick = { if (canAddZero) digits += "0" }) {
+                        Text("0", style = MaterialTheme.typography.headlineMedium.copy(fontFamily = Numbers))
+                    }
+                    Key(Modifier.weight(1f), onClick = { digits = digits.dropLast(1) }) {
+                        Icon(
+                            painterResource(R.drawable.ic_backspace),
+                            contentDescription = stringResource(R.string.delete_digit),
+                            tint = colors.onSurfaceVariant
+                        )
+                    }
+                }
+                Button(
+                    onClick = { minutes?.let(start) },
+                    enabled = minutes != null,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)
+                ) {
+                    Text(
+                        minutes?.let { pluralStringResource(R.plurals.start_minutes, it.toInt(), it.toInt()) }
+                            ?: stringResource(R.string.start_timer),
+                        style = MaterialTheme.typography.titleLarge
+                    )
                 }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Key(Modifier.weight(1f), onClick = { digits = "" }) {
-                Text(
-                    stringResource(R.string.clear),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = colors.onSurfaceVariant
-                )
+        if (!open) {
+            OutlinedButton(onClick = onOpen, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                Text(stringResource(R.string.type_minutes), style = MaterialTheme.typography.titleMedium)
             }
-            // No leading zeros: "0" only adds to a number already started.
-            val canAddZero = digits.isNotEmpty() && digits.length < MAX_DIGITS
-            Key(Modifier.weight(1f), onClick = { if (canAddZero) digits += "0" }) {
-                Text("0", style = MaterialTheme.typography.headlineMedium.copy(fontFamily = Numbers))
-            }
-            Key(Modifier.weight(1f), onClick = { digits = digits.dropLast(1) }) {
-                Icon(
-                    painterResource(R.drawable.ic_backspace),
-                    contentDescription = stringResource(R.string.delete_digit),
-                    tint = colors.onSurfaceVariant
-                )
-            }
-        }
-        Button(
-            onClick = { minutes?.let(start) },
-            enabled = minutes != null,
-            modifier = Modifier.fillMaxWidth().height(64.dp)
-        ) {
-            Text(
-                minutes?.let { pluralStringResource(R.plurals.start_minutes, it.toInt(), it.toInt()) }
-                    ?: stringResource(R.string.start_timer),
-                style = MaterialTheme.typography.titleLarge
-            )
         }
     }
 }
@@ -387,7 +428,7 @@ private fun NumberPad(quickStarts: List<UInt>, onStart: (name: String, minutes: 
 private fun Key(modifier: Modifier, onClick: () -> Unit, content: @Composable () -> Unit) {
     Button(
         onClick = onClick,
-        modifier = modifier.height(54.dp),
+        modifier = modifier.heightIn(min = 54.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
             contentColor = MaterialTheme.colorScheme.onSurface

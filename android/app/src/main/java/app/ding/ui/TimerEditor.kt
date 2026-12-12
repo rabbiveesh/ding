@@ -1,6 +1,5 @@
 package app.ding.ui
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -8,7 +7,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -84,21 +82,21 @@ fun TimerEditor(
                 if (timer != null) {
                     Text(stringResource(R.string.set), style = MaterialTheme.typography.titleSmall)
                     (listOf(null) + sets).forEach { set ->
-                        ListItem(
-                            modifier = Modifier.clickable { setId = set?.id },
-                            leadingContent = { RadioButton(selected = set?.id == setId, onClick = null) },
-                            headlineContent = { Text(set?.name ?: stringResource(R.string.no_set)) }
+                        ChoiceRow(
+                            headline = set?.name ?: stringResource(R.string.no_set),
+                            onClick = { setId = set?.id },
+                            leading = { RadioButton(selected = set?.id == setId, onClick = null) }
                         )
                     }
-                    ListItem(
-                        modifier = Modifier.clickable { pickingSound = true },
-                        headlineContent = { Text(stringResource(R.string.sound)) },
-                        supportingContent = { Text(sound?.title(context) ?: stringResource(R.string.sound_of_set)) }
+                    ChoiceRow(
+                        headline = stringResource(R.string.sound),
+                        onClick = { pickingSound = true },
+                        supporting = sound?.title(context) ?: stringResource(R.string.sound_of_set)
                     )
-                    ListItem(
-                        modifier = Modifier.clickable { pinned = !pinned },
-                        headlineContent = { Text(stringResource(R.string.pin_to_widget)) },
-                        trailingContent = { Switch(checked = pinned, onCheckedChange = null) }
+                    ChoiceRow(
+                        headline = stringResource(R.string.pin_to_widget),
+                        onClick = { pinned = !pinned },
+                        trailing = { Switch(checked = pinned, onCheckedChange = null) }
                     )
                     TextButton(onClick = onDelete, modifier = Modifier.align(Alignment.End)) {
                         Text(stringResource(R.string.delete_timer), color = MaterialTheme.colorScheme.error)

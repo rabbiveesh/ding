@@ -1,17 +1,22 @@
 package app.ding.ui
 
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import app.ding.R
 
@@ -70,14 +75,69 @@ private val colors = darkColorScheme(
     onErrorContainer = Color(0xFFFFDAD4)
 )
 
-private fun numbers(size: Int, weight: FontWeight = FontWeight.SemiBold) =
-    TextStyle(fontFamily = Numbers, fontWeight = weight, fontSize = size.sp, lineHeight = (size * 1.05).sp)
+/*
+ * Text never clips, by construction:
+ * - Material's own roles keep Material's sizes and line heights, changing only the font, because
+ *   Material's components (the time picker, chips, dialogs) are drawn in fixed-size boxes made for
+ *   those sizes.
+ * - The big numbers on Ding's own screens are separate styles, [BigNumbers], each with a line
+ *   height far enough above its font size to hold the tallest glyph, and never trimmed. They are
+ *   drawn only by [BigNumber], on one line, shrinking to fit the width they're given.
+ * `ThemeTest` checks both.
+ */
 
-private val type = Typography().let { base ->
+/** How much taller than its font size a line of big numbers is, so glyphs keep clear of the edges. */
+internal const val BIG_NUMBER_LINE_HEIGHT = 1.25f
+
+private fun bigNumbers(size: Int, weight: FontWeight) = TextStyle(
+    fontFamily = Numbers,
+    fontWeight = weight,
+    fontSize = size.sp,
+    lineHeight = BIG_NUMBER_LINE_HEIGHT.em,
+    lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)
+)
+
+/** The huge numbers of Ding's own screens, drawn by [BigNumber]. Never hand these to a Material component. */
+object BigNumbers {
+    /** The minutes typed on the number pad. */
+    val typed = bigNumbers(80, FontWeight.Bold)
+
+    /** A running timer's countdown. */
+    val countdown = bigNumbers(44, FontWeight.SemiBold)
+
+    /** An alarm's time in its set. */
+    val clock = bigNumbers(36, FontWeight.SemiBold)
+
+    /** The time on the full-screen alert. */
+    val ringing = bigNumbers(96, FontWeight.Bold)
+
+    val all = listOf(typed, countdown, clock, ringing)
+}
+
+/**
+ * A big number on one line: [style] at most, smaller if that doesn't fit the width, so "7:00 AM"
+ * at full size on a narrow phone shrinks rather than wrapping or running off the edge.
+ */
+@Composable
+fun BigNumber(text: String, style: TextStyle, color: Color, modifier: Modifier = Modifier) {
+    BasicText(
+        text,
+        modifier,
+        style = style,
+        maxLines = 1,
+        color = { color },
+        autoSize = TextAutoSize.StepBased(minFontSize = MIN_BIG_NUMBER.sp, maxFontSize = style.fontSize)
+    )
+}
+
+private const val MIN_BIG_NUMBER = 16
+
+/** Material's roles at Material's sizes, in Ding's fonts. */
+internal val dingTypography = Typography().let { base ->
     Typography(
-        displayLarge = numbers(96, FontWeight.Bold),
-        displayMedium = numbers(56, FontWeight.Bold),
-        displaySmall = numbers(40),
+        displayLarge = base.displayLarge.copy(fontFamily = Numbers),
+        displayMedium = base.displayMedium.copy(fontFamily = Numbers),
+        displaySmall = base.displaySmall.copy(fontFamily = Numbers),
         headlineLarge = base.headlineLarge.copy(fontFamily = Words, fontWeight = FontWeight.Bold),
         headlineMedium = base.headlineMedium.copy(fontFamily = Words, fontWeight = FontWeight.Bold),
         headlineSmall = base.headlineSmall.copy(fontFamily = Words, fontWeight = FontWeight.Bold),
@@ -105,7 +165,7 @@ private val shapes = Shapes(
 /** Ding's look, the same in light and dark mode: it is a dark look by design. */
 @Composable
 fun DingTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = colors, typography = type, shapes = shapes, content = content)
+    MaterialTheme(colorScheme = colors, typography = dingTypography, shapes = shapes, content = content)
 }
 
 /** Each set's own colour, so sets are told apart at a glance; the same on every phone. */

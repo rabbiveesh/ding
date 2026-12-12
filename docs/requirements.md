@@ -17,7 +17,7 @@ Android only. Timers and alarms. No stopwatch, no Wear OS.
 
 ## 2. Quick start and one-offs
 
-- Typing a number starts a one-off timer immediately. No naming, no saving. This is the default path. The number is minutes, typed on the app's own number pad; a name can be added too ("+ name"), and is optional. The usual durations (the widget's quick-start durations, §4) are one tap above the pad.
+- Typing a number starts a one-off timer immediately. No naming, no saving. This is the default path. The number is minutes, typed on the app's own number pad; a name can be added too ("+ name"), and is optional. The usual durations (the widget's quick-start durations, §4) are one tap above the pad. The pad's keys fold away behind "Type minutes" so running timers and suggestions have the room, unless there is nothing else on the Now tab; it folds again after starting a timer, or on back.
 - One-offs appear in a Recent list.
 - After a one-off finishes, show a chip: "Save this timer?" (suggest, never auto-save).
 - Recents expire automatically after about 7 days.
@@ -91,7 +91,7 @@ Every edit is a change in an append-only log (change-graph), so offline edits me
 
 - Two tabs: **Now** (running timers, save suggestions, recents, the number pad) and **Sets**. Sync is behind the account button on Now.
 - Sets are accordions: tapping a set opens it in place, showing its alarms and timers together, each timer with a play button and each alarm with its "ring on this phone" switch. Tapping a timer or alarm edits it. "+ Timer" and "+ Alarm" inside a set make a new one in that set; "Edit set" changes its name, sound, vibration and sharing. Things in no set (or whose set was deleted) are under "No set", shown only when there are some.
-- The look is the "kitchen dial": dark, one amber accent, huge monospace numbers, square-ish corners. Each set has its own colour, the same on every phone. The fonts (Space Grotesk, JetBrains Mono, both SIL Open Font License) are bundled, so the ring screen looks right before the first unlock.
+- The look is the "kitchen dial": dark, one amber accent, huge monospace numbers, square-ish corners. No text is ever cut off: Material's own components get text at Material's sizes, the huge numbers shrink to fit their width rather than wrap or clip, rows of chips scroll sideways, and dialogs scroll; a test checks every screen with the phone's font size at Large on a narrow phone. Each set has its own colour, the same on every phone. The fonts (Space Grotesk, JetBrains Mono, both SIL Open Font License) are bundled, so the ring screen looks right before the first unlock.
 
 ## Non-goals
 

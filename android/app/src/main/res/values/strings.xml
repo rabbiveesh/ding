@@ -134,6 +134,7 @@
     <string name="now">Now</string>
     <string name="minutes_short">min</string>
     <string name="add_name">+ name</string>
+    <string name="type_minutes">Type minutes</string>
     <string name="clear">Clear</string>
     <string name="delete_digit">Delete digit</string>
     <plurals name="start_minutes">
