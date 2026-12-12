@@ -61,8 +61,28 @@ class SoundImportTest {
     }
 
     @Test
+    fun aSongsLengthIsKnownAtOnceAndItsCompressingReportsProgress() = runBlocking {
+        val song = sineWav(seconds = 180, sampleRate = 44_100, channels = 2)
+        val length = SoundImport.durationMs(context, song.toUri())
+        assertTrue("about 3 minutes, was $length", abs(length!! - 180_000) < 500)
+
+        val progress = mutableListOf<Int>()
+        val started = System.nanoTime()
+        val compressed = SoundImport.compress(context, song.toUri()) { progress += it }
+        val ms = (System.nanoTime() - started) / 1_000_000
+        android.util.Log.i("SoundImportTest", "3 min song compressed in $ms ms to ${compressed?.audio?.size} bytes")
+
+        assertNotNull(compressed)
+        assertTrue(
+            "progress was reported: $progress",
+            progress.isNotEmpty() && progress.zipWithNext().all { (a, b) -> a <= b }
+        )
+    }
+
+    @Test
     fun aFileThatIsntSoundIsRefused() = runBlocking {
         val junk = File(context.cacheDir, "junk.wav").apply { writeText("not a sound") }
+        assertNull(SoundImport.durationMs(context, junk.toUri()))
         assertNull(SoundImport.compress(context, junk.toUri()))
     }
 
