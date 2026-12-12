@@ -24,7 +24,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -471,10 +470,10 @@ internal fun countdown(endsAtMs: Double): String {
 @Composable
 private fun NameDialog(onSave: (String) -> Unit, onDismiss: () -> Unit) {
     var name by rememberSaveable { mutableStateOf("") }
-    AlertDialog(
+    DingDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.name_this_timer)) },
-        text = {
+        title = stringResource(R.string.name_this_timer),
+        content = {
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },

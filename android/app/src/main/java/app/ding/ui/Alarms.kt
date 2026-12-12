@@ -5,9 +5,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -192,11 +189,11 @@ fun AlarmEditor(
     var setId by rememberSaveable { mutableStateOf(existing?.setId ?: newSetId) }
     var sound by remember { mutableStateOf(existing?.sound) }
     var pickingSound by remember { mutableStateOf(false) }
-    AlertDialog(
+    DingDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(if (existing == null) R.string.new_alarm else R.string.edit_alarm)) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        title = stringResource(if (existing == null) R.string.new_alarm else R.string.edit_alarm),
+        content = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 TimePicker(time)
                 Text(stringResource(R.string.repeat_on), style = MaterialTheme.typography.titleSmall)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {

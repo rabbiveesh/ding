@@ -12,10 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RangeSlider
@@ -104,14 +101,14 @@ fun SoundPicker(current: Sound?, inheritLabel: String?, onPick: (Sound?) -> Unit
         BundledSound.entries.forEach { add(it.sound() to stringResource(it.title)) }
         (current as? Sound.Imported)?.let { add(it to it.title(context)) }
     }
-    AlertDialog(
+    DingDialog(
         onDismissRequest = {
             preview.stop()
             onDismiss()
         },
-        title = { Text(stringResource(R.string.choose_sound)) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+        title = stringResource(R.string.choose_sound),
+        content = {
+            Column {
                 options.forEach { (sound, label) ->
                     Row(
                         Modifier
@@ -272,13 +269,13 @@ private fun ClipEditor(source: ClipSource, current: Sound.Imported?, onPick: (So
     val start = { range.start.toUInt() }
     val end = { range.endInclusive.toUInt().coerceAtLeast(range.start.toUInt() + 1u) }
     val here = saved?.here ?: true
-    AlertDialog(
+    DingDialog(
         onDismissRequest = {
             preview.stop()
             onDismiss()
         },
-        title = { Text(stringResource(R.string.choose_clip)) },
-        text = {
+        title = stringResource(R.string.choose_clip),
+        content = {
             Column {
                 Text(source.name, style = MaterialTheme.typography.titleMedium)
                 RangeSlider(value = range, onValueChange = { range = it }, valueRange = 0f..length)

@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -43,10 +42,10 @@ fun <V, T> VersionsDialog(
     onPick: (V) -> Unit,
     onDismiss: () -> Unit
 ) {
-    AlertDialog(
+    DingDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.pick_a_version)) },
-        text = {
+        title = stringResource(R.string.pick_a_version),
+        content = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.pick_a_version_why))
                 versions.forEachIndexed { n, version ->
