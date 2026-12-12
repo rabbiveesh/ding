@@ -52,7 +52,8 @@ Android only. Timers and alarms. No stopwatch, no Wear OS.
 - Saved timers, alarms, sets, recents and run history sync across the user's devices.
 - Edits are stored on the phone immediately. Pushing to the cloud is debounced: it happens when the app goes to the background or after a quiet period (about 30 s, configurable), as one batch, by a background job that waits for a network. Pulling happens on app start and on return to the foreground.
 - A household is shared with a second person, invited by email (the email of their Google account, on the Sync screen). Sets are private by default and can be shared (a switch in the set's editor). Either person can stop sharing, which leaves the household.
-- Sets can move between private and shared in either direction. Moving to shared: the other person sees it appear. Moving to private: it disappears from their view; their run history is kept.
+- Sets can move between private and shared in either direction.
+- A set of the user's still shared with a household they are no longer in (for example one they started alone before joining someone else's) moves to the household they are in, or back to private. Moving to shared: the other person sees it appear. Moving to private: it disappears from their view; their run history is kept.
 - No push notifications. A subtle badge marks new or changed content from the other person and auto-dismisses once seen: a "New" mark on the timer, set or alarm when its screen is opened (the mark stays until the screen is next opened), and a dot on the Sets and Alarms buttons while something there is new.
 - A timer or alarm moved out of a shared set by one person becomes theirs and leaves the other's view, like a set taken back to private.
 - Running timers are local only (not shared live): a run started on another phone shows up there as history once it syncs, and never rings here.
@@ -64,6 +65,7 @@ Android only. Timers and alarms. No stopwatch, no Wear OS.
 - Sounds are compressed (Opus) and stored in Firestore, sliced into documents under the 1 MB document limit, addressed by the hash of their content, so the same sound is never uploaded twice.
 - A **clip** is a section of a sound (start and end). One song can be sliced into different clips for different alarms in a set without storing it again.
 - If a sound hasn't downloaded yet on a device, ring with a default tone. Never go silent.
+- A ringtone picked from the phone ("Sound from phone") is imported the same way, so it rings on the other phones too. If the phone won't let Ding read it, it stays that phone's ringtone, the picker says so, and other phones show it as a ringtone on another phone and ring with the default.
 - Importing: "Import a sound…" in the sound picker takes any audio file the phone can read, cut at 10 minutes, compressed to mono Opus at 32 kbps (about 2.4 MB for 10 minutes). It is named after the file. Picking it (or one of "Your sounds") asks which part should ring: a start and end, with Play to try it. Each timer, alarm or set can use its own clip of the same sound.
 
 ## 8. Shared edits and conflicts

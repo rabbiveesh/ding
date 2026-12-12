@@ -86,10 +86,24 @@ fun SoundPicker(current: Sound?, inheritLabel: String?, onPick: (Sound?) -> Unit
             importing = false
         }
     }
+    val staysHere = stringResource(R.string.ringtone_stays_here)
+    // A ringtone from the phone is imported, so it rings on the other phones too. If it
+    // can't be read, it stays a ringtone of this phone (which the others ring as the default).
     val pickFromPhone = rememberLauncherForActivityResult(PickRingtone) { uri ->
-        if (uri != null) {
-            preview.stop()
-            onPick(Sound.Phone(uri.toString()))
+        if (uri == null) return@rememberLauncherForActivityResult
+        preview.stop()
+        scope.launch {
+            importing = true
+            importProblem = null
+            when (val result = importSound(context, uri, Sound.Phone(uri.toString()).title(context))) {
+                is Imported.Done -> onPick(Sound.Imported(result.sound.hash, 0u, result.sound.durationMs))
+                is Imported.Failed -> {
+                    // Still choosable for this phone, with why it won't travel.
+                    chosen = Sound.Phone(uri.toString())
+                    importProblem = staysHere
+                }
+            }
+            importing = false
         }
     }
     val options = buildList {
@@ -97,6 +111,7 @@ fun SoundPicker(current: Sound?, inheritLabel: String?, onPick: (Sound?) -> Unit
         add(Sound.PhoneAlarm to Sound.PhoneAlarm.title(context))
         BundledSound.entries.forEach { add(it.sound() to stringResource(it.title)) }
         (current as? Sound.Phone)?.let { add(it to it.title(context)) }
+        (chosen as? Sound.Phone)?.takeIf { it != current }?.let { add(it to it.title(context)) }
         (current as? Sound.Imported)?.let { add(it to it.title(context)) }
     }
     AlertDialog(
@@ -176,11 +191,11 @@ private sealed interface Imported {
 }
 
 /** Compresses the file at [uri] and keeps it as an imported sound, named after the file. */
-private suspend fun importSound(context: Context, uri: Uri): Imported {
+private suspend fun importSound(context: Context, uri: Uri, name: String? = null): Imported {
     val failed = Imported.Failed(context.getString(R.string.import_failed))
     val book = context.soundBook() ?: return failed
     val compressed = SoundImport.compress(context, uri) ?: return failed
-    val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+    val named = name ?: context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
         ?.use { if (it.moveToFirst()) it.getString(0) else null }
         ?.substringBeforeLast('.')
         ?.takeIf { it.isNotBlank() }
@@ -189,7 +204,7 @@ private suspend fun importSound(context: Context, uri: Uri): Imported {
         Imported.Done(
             book.import(
                 compressed.audio,
-                name,
+                named,
                 compressed.durationMs.toUInt(),
                 System.currentTimeMillis().toDouble()
             )

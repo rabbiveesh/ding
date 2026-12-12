@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.content.Context
 import android.media.RingtoneManager
 import android.net.Uri
+import android.provider.MediaStore
 import androidx.annotation.RawRes
 import androidx.annotation.StringRes
 import androidx.core.net.toUri
@@ -69,9 +70,8 @@ fun BundledSound.uri(context: Context): Uri = rawUri(context, raw)
 /** The sound's name, as the user knows it. */
 fun Sound.title(context: Context): String = when (this) {
     Sound.PhoneAlarm -> context.getString(R.string.sound_phone_alarm)
-    is Sound.Phone ->
-        RingtoneManager.getRingtone(context, uri.toUri())?.getTitle(context)
-            ?: context.getString(R.string.sound_missing)
+    // A ringtone picked on another phone points at a file there: here it has no title.
+    is Sound.Phone -> ringtoneTitle(context, uri.toUri()) ?: context.getString(R.string.sound_on_another_phone)
     is Sound.Bundled -> BundledSound.of(id)?.let { context.getString(it.title) }
         ?: context.getString(R.string.sound_missing)
     is Sound.Imported -> {
@@ -87,6 +87,17 @@ fun Sound.title(context: Context): String = when (this) {
             formatClipTime(endMs)
         )
     }
+}
+
+/** A ringtone's title, if it is on this phone (and readable). */
+private fun ringtoneTitle(context: Context, uri: Uri): String? = try {
+    context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.TITLE), null, null, null)
+        ?.use { if (it.moveToFirst()) it.getString(0) else null }
+        ?.takeIf { it.isNotBlank() }
+} catch (_: SecurityException) {
+    RingtoneManager.getRingtone(context, uri)?.getTitle(context)
+} catch (_: IllegalArgumentException) {
+    null
 }
 
 /** A time into a sound, "1:05". */

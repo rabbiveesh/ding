@@ -2,6 +2,7 @@ package app.ding.sounds
 
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import android.media.RingtoneManager
 import androidx.core.net.toUri
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -44,6 +45,19 @@ class SoundImportTest {
             "far smaller than ${wav.length()}, was ${compressed.audio.size}",
             compressed.audio.size < wav.length() / 10
         )
+    }
+
+    @Test
+    fun aRingtoneOfThePhoneCanBeImportedSoItTravels() = runBlocking {
+        val ringtones = RingtoneManager(context).apply { setType(RingtoneManager.TYPE_ALARM) }
+        ringtones.cursor
+        val ringtone = ringtones.getRingtoneUri(0)
+        assertNotNull("the phone has an alarm sound", ringtone)
+
+        val compressed = SoundImport.compress(context, ringtone!!)
+
+        assertNotNull(compressed)
+        assertTrue(compressed!!.durationMs > 0)
     }
 
     @Test
