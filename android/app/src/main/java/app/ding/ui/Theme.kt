@@ -135,9 +135,10 @@ private const val MIN_BIG_NUMBER = 16
 /** Material's roles at Material's sizes, in Ding's fonts. */
 internal val dingTypography = Typography().let { base ->
     Typography(
-        displayLarge = base.displayLarge.copy(fontFamily = Numbers),
-        displayMedium = base.displayMedium.copy(fontFamily = Numbers),
-        displaySmall = base.displaySmall.copy(fontFamily = Numbers),
+        // Not monospace: Material's time picker puts its ":" in a narrow box made for a narrow one.
+        displayLarge = base.displayLarge.copy(fontFamily = Words),
+        displayMedium = base.displayMedium.copy(fontFamily = Words),
+        displaySmall = base.displaySmall.copy(fontFamily = Words),
         headlineLarge = base.headlineLarge.copy(fontFamily = Words, fontWeight = FontWeight.Bold),
         headlineMedium = base.headlineMedium.copy(fontFamily = Words, fontWeight = FontWeight.Bold),
         headlineSmall = base.headlineSmall.copy(fontFamily = Words, fontWeight = FontWeight.Bold),
