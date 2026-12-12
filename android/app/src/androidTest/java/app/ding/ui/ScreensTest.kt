@@ -1,6 +1,7 @@
 package app.ding.ui
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -42,8 +43,7 @@ class ScreensTest {
         compose.onNodeWithText("4").performClick()
         compose.onNodeWithText(context.resources.getQuantityString(R.plurals.start_minutes, 4, 4)).performClick()
 
-        // The emulator's screen is small, so the running card may sit below the fold.
-        compose.onNodeWithText(context.getString(R.string.add_minute)).assertExists()
+        compose.onNodeWithText(context.getString(R.string.add_minute)).assertIsDisplayed()
         assertEquals(listOf(240u), phone.running.running().map { it.durationSecs })
     }
 
@@ -59,8 +59,8 @@ class ScreensTest {
         compose.onNodeWithText("Rise").assertDoesNotExist()
         compose.onNodeWithText("Bread", substring = true).performClick()
 
-        compose.onNodeWithText("Rise").assertExists()
-        compose.onNodeWithText(formatTimeOfDay(SEVEN_AM)).assertExists()
+        compose.onNodeWithText("Rise").assertIsDisplayed()
+        compose.onNodeWithText(formatTimeOfDay(SEVEN_AM)).assertIsDisplayed()
     }
 
     @Test
