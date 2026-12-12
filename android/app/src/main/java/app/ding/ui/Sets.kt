@@ -51,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -218,10 +219,13 @@ fun SetsScreen(
     val started = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     // Says what just started, with the way to it: the Sets tab shows no countdowns of its own.
+    val showNow = stringResource(R.string.show_now)
+    // Read when a start is tapped, with the timer's name, so not up front like the rest.
+    val resources = LocalResources.current
     val sayStarted = { message: String ->
         scope.launch {
             started.currentSnackbarData?.dismiss()
-            val result = started.showSnackbar(message, actionLabel = context.getString(R.string.show_now))
+            val result = started.showSnackbar(message, actionLabel = showNow)
             if (result == SnackbarResult.ActionPerformed) onShowNow()
         }
         Unit
@@ -276,7 +280,7 @@ fun SetsScreen(
                         onAddTimer = { editingTimer = TimerEditing.New(setId) },
                         onRunInOrder = {
                             timersModel.startSeries(group.timers)
-                            sayStarted(context.getString(R.string.running_in_order, group.set?.name ?: noSet))
+                            sayStarted(resources.getString(R.string.running_in_order, group.set?.name ?: noSet))
                         },
                         onAddAlarm = { editingAlarm = AlarmEditing.New(setId) }
                     ) {
@@ -313,7 +317,7 @@ fun SetsScreen(
                                         isWaiting = waiting.any { it.timerId == timer.id },
                                         onStart = {
                                             timersModel.start(timer)
-                                            sayStarted(context.getString(R.string.started_named, timer.name))
+                                            sayStarted(resources.getString(R.string.started_named, timer.name))
                                         }
                                     )
                                 }
