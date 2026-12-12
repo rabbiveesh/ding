@@ -17,7 +17,7 @@ Android only. Timers and alarms. No stopwatch, no Wear OS.
 
 ## 2. Quick start and one-offs
 
-- Typing a number starts a one-off timer immediately. No naming, no saving. This is the default path. The number is minutes, typed on the app's own number pad; a name can be added too ("+ name"), and is optional. The usual durations (the widget's quick-start durations, §4) are one tap above the pad. The pad's keys fold away behind "Type minutes" so running timers and suggestions have the room, unless there is nothing else on the Now tab; it folds again after starting a timer, or on back.
+- Typing a number starts a one-off timer immediately. No naming, no saving. This is the default path. The number is minutes, typed on the app's own number pad; a name can be added too ("+ name"), and is optional. The usual durations (the widget's quick-start durations, §4) are one tap above the pad. The typed minutes are a field (the big number, reading "0 min" with an input's border); the keys and Start fold away under it so running timers and suggestions have the room, and tapping the field slides them up, unless there is nothing else on the Now tab, when they stay up. They fold again after starting a timer, or on back. The "Keep it in a set?" card is dismissed with an X in its corner, and its sets sit in one row that scrolls sideways.
 - One-offs appear in a Recent list.
 - After a one-off finishes, show a chip: "Save this timer?" (suggest, never auto-save).
 - Recents expire automatically after about 7 days.

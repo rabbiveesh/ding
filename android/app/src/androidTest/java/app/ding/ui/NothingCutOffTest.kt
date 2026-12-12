@@ -49,7 +49,7 @@ class NothingCutOffTest {
         phone.running.startOneOff(LONG_NAME, 25u * 60u)
         val timers = phone.timersModel()
         show { NowScreen(timers, onOpenSync = {}) }
-        compose.onNodeWithText(context.getString(R.string.type_minutes)).performClick()
+        compose.onNodeWithText(context.getString(R.string.minutes_short)).performClick()
         assertNothingCutOff()
     }
 

@@ -5,11 +5,11 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -260,58 +260,68 @@ private fun UpNext(waiting: List<RunningTimer>, onCallOff: () -> Unit) {
 }
 
 /** After a one-off ran to its end: keep it, straight into one of the sets, or not now. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun KeepSuggestion(recent: Recent, sets: List<Set>, onKeep: (setId: String?) -> Unit, onDecline: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val prominent = recent.saveSuggestion == SaveSuggestion.PROMINENT
-    Column(
+    Box(
         Modifier
             .fillMaxWidth()
             .background(colors.surfaceContainer, MaterialTheme.shapes.small)
             .then(if (prominent) Modifier.border(1.dp, colors.primary, MaterialTheme.shapes.small) else Modifier)
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        val runs = recent.runs.toInt()
-        Text(
-            stringResource(
-                R.string.length_and_times_run,
-                recentLabel(recent),
-                pluralStringResource(R.plurals.times_run, runs, runs)
-            ),
-            style = MaterialTheme.typography.titleMedium
-        )
-        Text(
-            stringResource(if (prominent) R.string.save_this_timer_often else R.string.keep_it_in),
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.onSurfaceVariant
-        )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            sets.forEach { set ->
+        Column(Modifier.padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val runs = recent.runs.toInt()
+            // Clear of the X in the corner.
+            Column(Modifier.padding(start = 14.dp, end = 48.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    stringResource(
+                        R.string.length_and_times_run,
+                        recentLabel(recent),
+                        pluralStringResource(R.plurals.times_run, runs, runs)
+                    ),
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Text(
+                    stringResource(if (prominent) R.string.save_this_timer_often else R.string.keep_it_in),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant
+                )
+            }
+            // One row however many sets there are: it scrolls sideways rather than growing the card.
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                sets.forEach { set ->
+                    OutlinedButton(
+                        onClick = { onKeep(set.id) },
+                        border = BorderStroke(1.dp, setColor(set.id)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.onSurface)
+                    ) { Text(set.name, maxLines = 1, softWrap = false) }
+                }
                 OutlinedButton(
-                    onClick = { onKeep(set.id) },
-                    border = BorderStroke(1.dp, setColor(set.id)),
+                    onClick = { onKeep(null) },
+                    border = BorderStroke(1.dp, colors.outline),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.onSurface)
-                ) { Text(set.name) }
+                ) { Text(stringResource(R.string.no_set), maxLines = 1, softWrap = false) }
             }
-            OutlinedButton(
-                onClick = { onKeep(null) },
-                border = BorderStroke(1.dp, colors.outline),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.onSurface)
-            ) { Text(stringResource(R.string.no_set)) }
-            TextButton(onClick = onDecline) {
-                Text(stringResource(R.string.not_now), color = colors.onSurfaceVariant)
-            }
+        }
+        IconButton(onClick = onDecline, modifier = Modifier.align(Alignment.TopEnd)) {
+            Icon(
+                painterResource(R.drawable.ic_close),
+                contentDescription = stringResource(R.string.not_now),
+                tint = colors.onSurfaceVariant
+            )
         }
     }
 }
 
 /**
- * The kitchen-dial number pad: the usual durations as one tap, then, once [open], the minutes
- * typed so far, the keys, and Start. A name is optional, behind "+ name". Folded, it is the
- * usual durations and a button that opens it; [onClose] (back) folds it again when it was opened
- * by a tap.
+ * The kitchen-dial number pad: the usual durations as one tap, and the minutes field, which is the
+ * big number itself. Folded, the field waits at "0 min"; tapping it (or [open]) slides up the keys
+ * and Start under it. A name is optional, behind "+ name". [onClose] (back) folds it again when
+ * it was opened by a tap.
  */
 @Composable
 private fun NumberPad(
@@ -343,24 +353,13 @@ private fun NumberPad(
                 Chip(formatDuration(secs)) { start(secs / 60u) }
             }
         }
+        MinutesField(digits, focused = open, onClick = onOpen) {
+            if (open && !naming) {
+                TextButton(onClick = { naming = true }) { Text(stringResource(R.string.add_name)) }
+            }
+        }
         AnimatedVisibility(open) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(verticalAlignment = Alignment.Bottom) {
-                    BigNumber(
-                        digits.ifEmpty { "0" },
-                        BigNumbers.typed,
-                        if (digits.isEmpty()) colors.outline else colors.onSurface
-                    )
-                    Text(
-                        stringResource(R.string.minutes_short),
-                        style = MaterialTheme.typography.titleLarge,
-                        color = colors.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 8.dp, bottom = 16.dp).weight(1f)
-                    )
-                    if (!naming) {
-                        TextButton(onClick = { naming = true }) { Text(stringResource(R.string.add_name)) }
-                    }
-                }
                 if (naming) {
                     OutlinedTextField(
                         value = name,
@@ -415,11 +414,33 @@ private fun NumberPad(
                 }
             }
         }
-        if (!open) {
-            OutlinedButton(onClick = onOpen, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-                Text(stringResource(R.string.type_minutes), style = MaterialTheme.typography.titleMedium)
-            }
-        }
+    }
+}
+
+/**
+ * The minutes typed so far, as a field: the big number and "min" in a box with an input's border,
+ * amber while the keys are up. Tapping it brings the keys up. [end] goes at its right-hand side.
+ */
+@Composable
+private fun MinutesField(digits: String, focused: Boolean, onClick: () -> Unit, end: @Composable () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .border(2.dp, if (focused) colors.primary else colors.outline, MaterialTheme.shapes.small)
+            .background(colors.surfaceContainerLow, MaterialTheme.shapes.small)
+            .clickable(onClickLabel = stringResource(R.string.type_minutes), onClick = onClick)
+            .padding(start = 16.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        BigNumber(digits.ifEmpty { "0" }, BigNumbers.typed, if (digits.isEmpty()) colors.outline else colors.onSurface)
+        Text(
+            stringResource(R.string.minutes_short),
+            style = MaterialTheme.typography.titleLarge,
+            color = colors.onSurfaceVariant,
+            modifier = Modifier.padding(start = 8.dp).weight(1f)
+        )
+        end()
     }
 }
 
