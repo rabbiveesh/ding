@@ -361,7 +361,10 @@ mod tests {
         }
 
         fn timer_in(&self, name: &str, set_id: Option<String>, at: f64) -> Timer {
-            let timer = self.timers.add_timer(name.to_string(), 600, at).unwrap();
+            let timer = self
+                .timers
+                .add_timer(name.to_string(), 600, None, at)
+                .unwrap();
             self.timers
                 .edit_timer(Timer { set_id, ..timer }, at + 1.0)
                 .unwrap()

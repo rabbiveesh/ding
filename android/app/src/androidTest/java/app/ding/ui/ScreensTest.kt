@@ -1,0 +1,127 @@
+package app.ding.ui
+
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import app.ding.R
+import app.ding.core.Sound
+import app.ding.core.Vibration
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * The Now and Sets screens as the user taps them, over books of their own in a fresh folder
+ * (not the app's), on an Android emulator: `./gradlew connectedDebugAndroidTest`.
+ */
+@RunWith(AndroidJUnit4::class)
+class ScreensTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val phone = TestPhone(context)
+
+    /** Nothing a test started keeps ringing, or keeps an alarm set, after it. */
+    @After
+    fun callOffEverything() = phone.callOffEverything()
+
+    @Test
+    fun typing_a_number_and_pressing_start_starts_a_timer_that_long() {
+        val timers = phone.timersModel()
+        compose.setContent { DingTheme { NowScreen(timers, onOpenSync = {}) } }
+
+        compose.onNodeWithText("4").performClick()
+        compose.onNodeWithText(context.resources.getQuantityString(R.plurals.start_minutes, 4, 4)).performClick()
+
+        compose.onNodeWithText(context.getString(R.string.add_minute)).assertIsDisplayed()
+        assertEquals(listOf(240u), phone.running.running().map { it.durationSecs })
+    }
+
+    @Test
+    fun opening_a_set_shows_its_alarms_and_timers() {
+        // The first set is open when the tab opens, so Bread comes second.
+        phone.sets.addSet("Apples", Sound.PhoneAlarm, Vibration.STANDARD, phone.now())
+        val bread = phone.sets.addSet("Bread", Sound.PhoneAlarm, Vibration.STANDARD, phone.now())
+        phone.timers.addTimer("Rise", 3600u, bread.id, phone.now())
+        phone.alarms.add("Feed the starter", SEVEN_AM, emptyList(), bread.id, null)
+        showSets()
+
+        compose.onNodeWithText("Rise").assertDoesNotExist()
+        compose.onNodeWithText("Bread", substring = true).performClick()
+
+        compose.onNodeWithText("Rise").assertIsDisplayed()
+        compose.onNodeWithText(formatTimeOfDay(SEVEN_AM)).assertIsDisplayed()
+    }
+
+    @Test
+    fun run_all_in_order_starts_the_first_step_and_queues_the_rest() {
+        val bread = phone.sets.addSet("Bread", Sound.PhoneAlarm, Vibration.STANDARD, phone.now())
+        listOf("3 Bake", "1 Mix", "2 Rise").forEach { phone.timers.addTimer(it, 600u, bread.id, phone.now()) }
+        showSets() // The only set is open when the tab opens.
+
+        compose.onNodeWithText(context.getString(R.string.run_in_order)).performClick()
+
+        assertEquals(listOf("1 Mix"), phone.running.running().map { it.name })
+        assertEquals(listOf("2 Rise", "3 Bake"), phone.running.waiting().map { it.name })
+    }
+
+    @Test
+    fun starting_a_timer_in_a_set_says_it_started_and_marks_it_running() {
+        val bread = phone.sets.addSet("Bread", Sound.PhoneAlarm, Vibration.STANDARD, phone.now())
+        phone.timers.addTimer("Rise", 600u, bread.id, phone.now())
+        showSets() // The only set is open when the tab opens.
+
+        compose.onNodeWithContentDescription(context.getString(R.string.start_named, "Rise")).performClick()
+
+        compose.onNodeWithText(context.getString(R.string.started_named, "Rise")).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.show_now)).assertIsDisplayed()
+        val running = context.getString(R.string.running_left, "10:00").substringBefore("10:00")
+        compose.onNodeWithText(running, substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun dragging_a_step_below_another_makes_it_run_after_it() {
+        val bread = phone.sets.addSet("Bread", Sound.PhoneAlarm, Vibration.STANDARD, phone.now())
+        listOf("Mix", "Rise").forEach { phone.timers.addTimer(it, 600u, bread.id, phone.now()) }
+        showSets() // The only set is open when the tab opens.
+
+        // One step at a time, letting the screen catch up between them, as a finger would.
+        // The handle itself, not the whole row its label is merged into.
+        val handle = compose.onNodeWithContentDescription(
+            context.getString(R.string.move_named, "Mix"),
+            useUnmergedTree = true
+        )
+        handle.performTouchInput { down(center) }
+        repeat(10) {
+            handle.performTouchInput { moveBy(Offset(0f, 15.dp.toPx())) }
+            compose.waitForIdle()
+        }
+        handle.performTouchInput { up() }
+        compose.waitForIdle()
+
+        assertEquals(listOf("Rise", "Mix"), phone.timers.timers().map { it.name })
+        compose.onNodeWithText(context.getString(R.string.run_in_order)).performClick()
+        assertEquals(listOf("Rise"), phone.running.running().map { it.name })
+    }
+
+    private fun showSets() {
+        val timers = phone.timersModel()
+        val sets = phone.setsModel()
+        val alarms = phone.alarmsModel()
+        compose.setContent { DingTheme { SetsScreen(sets, timers, alarms, onShowNow = {}) } }
+    }
+
+    private companion object {
+        val SEVEN_AM: UShort = (7 * 60).toUShort()
+    }
+}

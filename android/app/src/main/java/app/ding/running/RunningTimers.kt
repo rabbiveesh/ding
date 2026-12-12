@@ -13,6 +13,9 @@ class RunningTimers(private val book: RunBook, private val rings: Rings) {
 
     fun running(): List<RunningTimer> = book.running(now())
 
+    /** The steps of series waiting their turn, first to start first. */
+    fun waiting(): List<RunningTimer> = book.waiting(now())
+
     /** What the home screen widget shows, given the saved timers. */
     fun widget(saved: List<Timer>): Widget = book.widget(saved, now())
 
@@ -26,6 +29,12 @@ class RunningTimers(private val book: RunBook, private val rings: Rings) {
     fun start(timer: Timer): RunningTimer = changing {
         val now = now()
         book.startTimer(timer, now, utcOffsetMins(now))
+    }
+
+    /** Runs [timers] as a series: the first now, each of the rest when the one before it ends. */
+    fun startSeries(timers: List<Timer>) = changing {
+        val now = now()
+        book.startSeries(timers, now, utcOffsetMins(now))
     }
 
     fun addTime(runId: String, secs: UInt): RunningTimer = changing { book.addTime(runId, secs, now()) }

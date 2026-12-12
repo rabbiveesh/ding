@@ -95,7 +95,7 @@ class FirestoreCloudTest {
     fun aTimerSavedOnOnePhoneShowsOnTheOtherThroughTheCloud() {
         val (timersA, syncA) = phone("a")
         val (timersB, syncB) = phone("b")
-        val eggs = timersA.addTimer("Eggs", 420u, 1.0)
+        val eggs = timersA.addTimer("Eggs", 420u, null, 1.0)
 
         assertEquals(1u, syncA.sync(FirestoreCloud(db, uid), mine(), 0.0).pushed)
         assertEquals(1u, syncB.sync(FirestoreCloud(db, uid), mine(), 0.0).pulled)
@@ -122,7 +122,7 @@ class FirestoreCloudTest {
     fun anHourLaterANewWindowOfUploadsStartsByTheServersClock() {
         usageIs(bytes = 100, windowStart = Instant.now().minusSeconds(2 * 3600), writes = 120)
         val (timers, sync) = phone("a")
-        timers.addTimer("Eggs", 420u, 1.0)
+        timers.addTimer("Eggs", 420u, null, 1.0)
         assertEquals(1u, sync.sync(FirestoreCloud(db, uid), mine(), 0.0).pushed)
         val usage = Tasks.await(db.collection("usage").document(uid).get())
         assertEquals(1L, usage.getLong("writes"))
@@ -140,9 +140,9 @@ class FirestoreCloudTest {
         val alicePhone = newPhone("alice-phone")
         val baking = alicePhone.sets.addSet("Baking", Sound.PhoneAlarm, Vibration.STANDARD, 1.0)
         alicePhone.sets.share(baking.id, household, 2.0)
-        val bread = alicePhone.timers.addTimer("Bread", 1800u, 3.0)
+        val bread = alicePhone.timers.addTimer("Bread", 1800u, null, 3.0)
         alicePhone.timers.editTimer(bread.copy(setId = baking.id), 4.0)
-        alicePhone.timers.addTimer("Private", 60u, 5.0)
+        alicePhone.timers.addTimer("Private", 60u, null, 5.0)
         val aliceSpaces = listOf(Space.User(aliceAccount.first), Space.Household(household))
         alicePhone.sharing.viewAs(aliceAccount.first, listOf(household), 6.0)
         alicePhone.syncer.sync(FirestoreCloud(db, aliceAccount.first), aliceSpaces, 0.0)
@@ -180,7 +180,7 @@ class FirestoreCloudTest {
     fun aUserWhoAlreadySyncsInvitesSomeoneAndSeesTheInviteWaiting() {
         // Already syncing: the usage counter has bytes in the current window.
         val (timers, sync) = phone("a")
-        timers.addTimer("Eggs", 420u, 1.0)
+        timers.addTimer("Eggs", 420u, null, 1.0)
         sync.sync(FirestoreCloud(db, uid), mine(), 0.0)
         val email = auth.currentUser!!.email!!
         val households = Households(db, uid, email)

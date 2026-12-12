@@ -86,21 +86,23 @@ impl TimerBook {
             .collect()
     }
 
-    /// Saves a new timer, in no set. `at_ms` is the device clock, in milliseconds since
-    /// the epoch.
+    /// Saves a new timer, in the set `set_id` (or in none). `at_ms` is the device clock, in
+    /// milliseconds since the epoch.
     pub fn add_timer(
         &self,
         name: String,
         duration_secs: u32,
+        set_id: Option<String>,
         at_ms: f64,
     ) -> Result<Timer, DingError> {
         let timer = checked(Timer {
             id: uuid::Uuid::new_v4().to_string(),
             name,
             duration_secs,
-            set_id: None,
+            set_id,
             sound: None,
             pinned: false,
+            position: None,
         })?;
         self.log.save(at_ms, |_| {
             Ok((edits_of(&timer.id, timer_edits(None, &timer)), ()))
@@ -120,6 +122,26 @@ impl TimerBook {
             Ok((edits_of(&timer.id, timer_edits(Some(&before), &timer)), ()))
         })?;
         Ok(timer)
+    }
+
+    /// Puts timers in the order of `ids` (a set's timers, as the user arranged them), saving
+    /// only the positions that changed.
+    pub fn reorder(&self, ids: Vec<String>, at_ms: f64) -> Result<(), DingError> {
+        self.log.save(at_ms, |changes| {
+            let now = timers(changes);
+            let edits = ids
+                .iter()
+                .enumerate()
+                .filter_map(|(n, id)| {
+                    let position = Some(u32::try_from(n).ok()?);
+                    let timer = now.iter().find(|t| &t.id == id)?;
+                    (timer.position != position)
+                        .then(|| edits_of(id, [Edit::Set(TimerEdit::Position(position))]))
+                })
+                .flatten()
+                .collect();
+            Ok((edits, ()))
+        })
     }
 
     /// Deletes a saved timer.
@@ -173,17 +195,96 @@ mod tests {
     fn a_saved_timer_is_still_there_after_reopening_the_app() {
         let store = Arc::new(MemoryStore::default());
         let book = TimerBook::alone(store.clone(), "phone");
-        let eggs = book.add_timer("Eggs".to_string(), 420, 1.0).unwrap();
+        let eggs = book.add_timer("Eggs".to_string(), 420, None, 1.0).unwrap();
 
         let reopened = TimerBook::alone(store, "phone");
         assert_eq!(reopened.timers(), vec![eggs]);
     }
 
     #[test]
+    fn a_timer_made_inside_a_set_is_in_that_set_after_reopening_the_app() {
+        let store = Arc::new(MemoryStore::default());
+        let book = TimerBook::alone(store.clone(), "phone");
+        let bread = book
+            .add_timer("Bread".to_string(), 2700, Some("baking".to_string()), 1.0)
+            .unwrap();
+
+        let reopened = TimerBook::alone(store, "phone");
+        assert_eq!(reopened.timers(), vec![bread.clone()]);
+        assert_eq!(bread.set_id.as_deref(), Some("baking"));
+    }
+
+    fn names(book: &TimerBook) -> Vec<String> {
+        book.timers().into_iter().map(|t| t.name).collect()
+    }
+
+    fn bread_set(book: &TimerBook) -> Vec<Timer> {
+        ["Mix", "Rise", "Bake"]
+            .iter()
+            .map(|name| {
+                book.add_timer(name.to_string(), 60, Some("bread".to_string()), 1.0)
+                    .unwrap()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn timers_put_in_order_stay_in_that_order_after_reopening_the_app() {
+        let store = Arc::new(MemoryStore::default());
+        let book = TimerBook::alone(store.clone(), "phone");
+        let [mix, rise, bake] = <[Timer; 3]>::try_from(bread_set(&book)).unwrap();
+        assert_eq!(names(&book), ["Bake", "Mix", "Rise"]);
+
+        book.reorder(vec![mix.id, rise.id, bake.id], 2.0).unwrap();
+        let reopened = TimerBook::alone(store, "phone");
+        assert_eq!(names(&reopened), ["Mix", "Rise", "Bake"]);
+    }
+
+    #[test]
+    fn a_timer_added_to_an_ordered_set_comes_last() {
+        let book = TimerBook::alone(Arc::new(MemoryStore::default()), "phone");
+        let [mix, rise, bake] = <[Timer; 3]>::try_from(bread_set(&book)).unwrap();
+        book.reorder(vec![mix.id, rise.id, bake.id], 2.0).unwrap();
+        book.add_timer("Cool".to_string(), 60, Some("bread".to_string()), 3.0)
+            .unwrap();
+        assert_eq!(names(&book), ["Mix", "Rise", "Bake", "Cool"]);
+    }
+
+    #[test]
+    fn a_timer_moved_to_another_set_goes_to_the_end_of_it() {
+        let book = TimerBook::alone(Arc::new(MemoryStore::default()), "phone");
+        let [mix, rise, bake] = <[Timer; 3]>::try_from(bread_set(&book)).unwrap();
+        book.reorder(vec![mix.id.clone(), rise.id, bake.id], 2.0)
+            .unwrap();
+        let mix = book.timers().into_iter().find(|t| t.id == mix.id).unwrap();
+        book.edit_timer(
+            Timer {
+                set_id: Some("cake".to_string()),
+                ..mix
+            },
+            3.0,
+        )
+        .unwrap();
+        let moved = book.timers().into_iter().find(|t| t.name == "Mix").unwrap();
+        assert_eq!(moved.position, None);
+    }
+
+    #[test]
+    fn reordering_into_the_same_order_saves_nothing() {
+        let store = Arc::new(MemoryStore::default());
+        let book = TimerBook::alone(store.clone(), "phone");
+        let ids: Vec<String> = bread_set(&book).into_iter().map(|t| t.id).collect();
+        book.reorder(ids.clone(), 2.0).unwrap();
+        let saves = store.0.lock().unwrap().len();
+        book.reorder(ids, 3.0).unwrap();
+        assert_eq!(store.0.lock().unwrap().len(), saves);
+    }
+
+    #[test]
     fn a_deleted_timer_stays_deleted_after_reopening_the_app() {
         let store = Arc::new(MemoryStore::default());
         let book = TimerBook::alone(store.clone(), "phone");
-        let eggs = book.add_timer("Eggs".to_string(), 420, 1.0).unwrap();
+        let eggs = book.add_timer("Eggs".to_string(), 420, None, 1.0).unwrap();
         book.delete_timer(eggs.id, 2.0).unwrap();
 
         let reopened = TimerBook::alone(store, "phone");
@@ -194,7 +295,7 @@ mod tests {
     fn saving_a_timer_writes_it_as_one_entry_so_it_is_never_half_saved() {
         let store = Arc::new(MemoryStore::default());
         let book = TimerBook::alone(store.clone(), "phone");
-        book.add_timer("Eggs".to_string(), 420, 1.0).unwrap();
+        book.add_timer("Eggs".to_string(), 420, None, 1.0).unwrap();
         assert_eq!(store.0.lock().unwrap().len(), 1);
     }
 
@@ -202,7 +303,7 @@ mod tests {
     fn a_damaged_entry_is_skipped_and_counted_without_losing_the_other_timers() {
         let store = Arc::new(MemoryStore::default());
         let book = TimerBook::alone(store.clone(), "phone");
-        let eggs = book.add_timer("Eggs".to_string(), 420, 1.0).unwrap();
+        let eggs = book.add_timer("Eggs".to_string(), 420, None, 1.0).unwrap();
         store
             .put("changes:zzz".to_string(), b"not json".to_vec())
             .unwrap();
@@ -219,7 +320,7 @@ mod tests {
     fn a_timer_moved_into_a_set_with_its_own_sound_keeps_both_after_reopening_the_app() {
         let store = Arc::new(MemoryStore::default());
         let book = TimerBook::alone(store.clone(), "phone");
-        let eggs = book.add_timer("Eggs".to_string(), 420, 1.0).unwrap();
+        let eggs = book.add_timer("Eggs".to_string(), 420, None, 1.0).unwrap();
         let edited = book
             .edit_timer(
                 Timer {
@@ -240,7 +341,7 @@ mod tests {
     #[test]
     fn editing_a_deleted_timer_says_it_was_deleted() {
         let book = TimerBook::alone(Arc::new(MemoryStore::default()), "phone");
-        let eggs = book.add_timer("Eggs".to_string(), 420, 1.0).unwrap();
+        let eggs = book.add_timer("Eggs".to_string(), 420, None, 1.0).unwrap();
         book.delete_timer(eggs.id.clone(), 2.0).unwrap();
         let error = book.edit_timer(eggs, 3.0).unwrap_err();
         assert_eq!(error.to_string(), "That timer has been deleted.");
@@ -249,7 +350,9 @@ mod tests {
     #[test]
     fn a_timer_that_fails_to_save_is_not_shown_as_saved() {
         let book = TimerBook::alone(Arc::new(BrokenStore), "phone");
-        let error = book.add_timer("Eggs".to_string(), 420, 1.0).unwrap_err();
+        let error = book
+            .add_timer("Eggs".to_string(), 420, None, 1.0)
+            .unwrap_err();
         assert_eq!(
             error.to_string(),
             "Couldn't save on this phone. Please try again."
