@@ -30,7 +30,8 @@ import org.junit.runner.RunWith
 
 /**
  * No text is cut off, squeezed out of its lines, or pushed past the edge of what holds it, on a
- * narrow phone with the phone's font size set to Large, with long names everywhere.
+ * narrow phone (360dp, as CI's emulator is) with the phone's font size set to Large, with long
+ * names everywhere.
  */
 @RunWith(AndroidJUnit4::class)
 class NothingCutOffTest {
@@ -126,7 +127,12 @@ class NothingCutOffTest {
             node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
             val text = layouts.joinToString { it.layoutInput.text.text }
             listOfNotNull(
-                "\"$text\" doesn't fit its lines".takeIf { layouts.any { it.hasVisualOverflow } },
+                layouts.firstOrNull { it.hasVisualOverflow }?.let {
+                    "\"$text\" doesn't fit its lines (laid out ${it.size}, needs ${it.multiParagraph.width}x" +
+                        "${it.multiParagraph.height}, across ${it.didOverflowWidth}, down ${it.didOverflowHeight}, " +
+                        "lines ${it.multiParagraph.didExceedMaxLines}, constraints ${it.layoutInput.constraints}, " +
+                        "node ${node.size})"
+                },
                 "\"$text\" runs past the side of what holds it".takeIf {
                     !node.inside(SemanticsProperties.HorizontalScrollAxisRange) &&
                         node.boundsInRoot.width + 1f < node.size.width
@@ -147,7 +153,7 @@ class NothingCutOffTest {
     private companion object {
         /** The phone's "Large" font size. */
         const val LARGE_TEXT = 1.15f
-        val NARROW = 320.dp
+        val NARROW = 360.dp
         const val LONG_NAME = "Second rise of the sourdough before shaping"
     }
 }

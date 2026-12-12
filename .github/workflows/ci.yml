@@ -110,6 +110,8 @@ jobs:
           api-level: 34
           arch: x86_64
           target: google_apis
+          # A narrow phone (360dp wide), not the emulator's tiny default.
+          profile: Nexus 5
           working-directory: firebase
           script: npm run test:android
       - name: Show which emulator tests failed
