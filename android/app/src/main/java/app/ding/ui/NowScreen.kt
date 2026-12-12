@@ -121,9 +121,10 @@ fun NowScreen(viewModel: TimersViewModel, onOpenSync: () -> Unit) {
                 )
             }
         }
-        // The pad folds away so what's going has the room, unless there's nothing else to show.
+        // The pad folds away so what's going has the room, unless there's nothing else to show. The
+        // usual lengths are always in the one-tap row, so only recents count as something else.
         NumberPad(
-            open = padTapped || (running.isEmpty() && waiting.isEmpty() && oneTaps.isEmpty()),
+            open = padTapped || (running.isEmpty() && waiting.isEmpty() && recents.isEmpty()),
             onOpen = { padTapped = true },
             onClose = { padTapped = false }.takeIf { padTapped },
             onStart = { name, minutes ->
