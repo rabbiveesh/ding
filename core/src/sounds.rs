@@ -27,6 +27,13 @@ pub fn sound_bit_rate() -> u32 {
     32_000
 }
 
+/// The sample rate the app compresses imported sounds at: 24 kHz carries alarm sounds well
+/// (Opus "super-wideband") and takes about a third less time to compress than 48 kHz.
+#[uniffi::export]
+pub fn sound_sample_rate() -> u32 {
+    24_000
+}
+
 /// The most bytes of compressed audio one sound may take.
 pub const MAX_SOUND_BYTES: usize = 3_000_000;
 

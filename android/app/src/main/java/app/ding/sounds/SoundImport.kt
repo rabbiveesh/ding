@@ -1,7 +1,10 @@
 package app.ding.sounds
 
 import android.content.Context
+import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -17,9 +20,11 @@ import androidx.media3.transformer.Effects
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.InAppMp4Muxer
+import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import app.ding.core.maxSoundMs
 import app.ding.core.soundBitRate
+import app.ding.core.soundSampleRate
 import java.io.File
 import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
@@ -35,18 +40,38 @@ class CompressedSound(val audio: ByteArray, val durationMs: Long)
  */
 @OptIn(UnstableApi::class)
 object SoundImport {
-    /** The compressed sound, or none if the phone couldn't read or compress the file. */
-    suspend fun compress(context: Context, source: Uri): CompressedSound? = withContext(Dispatchers.Main) {
-        val output = File.createTempFile("import", ".mp4", context.cacheDir)
+    /** How long the sound in [source] plays, read from the file (quick); none if it isn't one. */
+    suspend fun durationMs(context: Context, source: Uri): Long? = withContext(Dispatchers.IO) {
         try {
-            val result = export(context, source, output) ?: return@withContext null
-            CompressedSound(withContext(Dispatchers.IO) { output.readBytes() }, result.durationMs)
-        } finally {
-            output.delete()
+            MediaMetadataRetriever().use {
+                it.setDataSource(context, source)
+                it.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+                    ?.takeIf { ms -> ms > 0 }
+                    ?.coerceAtMost(maxSoundMs().toLong())
+            }
+        } catch (_: IllegalArgumentException) {
+            null
+        } catch (_: RuntimeException) {
+            null
         }
     }
 
-    private suspend fun export(context: Context, source: Uri, output: File): ExportResult? =
+    /**
+     * The compressed sound, or none if the phone couldn't read or compress the file.
+     * [onProgress] hears how far along it is, in percent.
+     */
+    suspend fun compress(context: Context, source: Uri, onProgress: (Int) -> Unit = {}): CompressedSound? =
+        withContext(Dispatchers.Main) {
+            val output = File.createTempFile("import", ".mp4", context.cacheDir)
+            try {
+                val result = export(context, source, output, onProgress) ?: return@withContext null
+                CompressedSound(withContext(Dispatchers.IO) { output.readBytes() }, result.durationMs)
+            } finally {
+                output.delete()
+            }
+        }
+
+    private suspend fun export(context: Context, source: Uri, output: File, onProgress: (Int) -> Unit): ExportResult? =
         suspendCancellableCoroutine { done ->
             val transformer = Transformer.Builder(context)
                 .setAudioMimeType(MimeTypes.AUDIO_OPUS)
@@ -88,13 +113,31 @@ object SoundImport {
                     putChannelMixingMatrix(ChannelMixingMatrix(channels, 1, FloatArray(channels) { 1f / channels }))
                 }
             }
-            // Opus encodes at 48 kHz.
-            val resample = SonicAudioProcessor().apply { setOutputSampleRateHz(48_000) }
+            val resample = SonicAudioProcessor().apply { setOutputSampleRateHz(soundSampleRate().toInt()) }
             val edited = EditedMediaItem.Builder(item)
                 .setRemoveVideo(true)
                 .setEffects(Effects(listOf(mono, resample), emptyList()))
                 .build()
             transformer.start(edited, output.path)
-            done.invokeOnCancellation { transformer.cancel() }
+            // How far along, every quarter second, until it is done.
+            val handler = Handler(Looper.getMainLooper())
+            val holder = ProgressHolder()
+            val tick = object : Runnable {
+                override fun run() {
+                    if (done.isActive) {
+                        if (transformer.getProgress(holder) == Transformer.PROGRESS_STATE_AVAILABLE) {
+                            onProgress(holder.progress)
+                        }
+                        handler.postDelayed(this, 250)
+                    }
+                }
+            }
+            handler.post(tick)
+            done.invokeOnCancellation {
+                handler.post {
+                    handler.removeCallbacks(tick)
+                    transformer.cancel()
+                }
+            }
         }
 }

@@ -66,7 +66,7 @@ Android only. Timers and alarms. No stopwatch, no Wear OS.
 - A **clip** is a section of a sound (start and end). One song can be sliced into different clips for different alarms in a set without storing it again.
 - If a sound hasn't downloaded yet on a device, ring with a default tone. Never go silent.
 - Every sound rings the same on every phone a set reaches; a sound that only one phone has can't be saved at all. A ringtone picked from the phone ("Sound from phone") is imported the same way, keeping its name; one Ding can't read can't be chosen (the picker says so). The phone's own alarm sound is the one sound that is each phone's own, on purpose. Ringtones saved before this (as a link to a file on one phone) ring as the phone's alarm sound.
-- Importing: "Import a sound…" in the sound picker takes any audio file the phone can read, cut at 10 minutes, compressed to mono Opus at 32 kbps (about 2.4 MB for 10 minutes). It is named after the file. Picking it (or one of "Your sounds") asks which part should ring: a start and end, with Play to try it. Each timer, alarm or set can use its own clip of the same sound.
+- Importing: "Import a sound…" in the sound picker takes any audio file the phone can read, cut at 10 minutes, compressed to mono Opus at 32 kbps and 24 kHz (about 2.4 MB for 10 minutes). It is named after the file. Compressing runs in the background: the part to ring is chosen straight away, tried from the file itself, and the clip is kept once compressing is done (with how far along it is shown until then). Picking it (or one of "Your sounds") asks which part should ring: a start and end, with Play to try it. Each timer, alarm or set can use its own clip of the same sound.
 
 ## 8. Shared edits and conflicts
 

@@ -81,7 +81,8 @@
     <!-- Imported sounds -->
     <string name="sound_clip">%1$s, %2$s–%3$s</string>
     <string name="import_sound">Import a sound…</string>
-    <string name="importing_sound">Compressing the sound…</string>
+    <string name="compressing_sound">Compressing the sound in the background: %1$d%%</string>
+    <string name="finishing_import">Finishing…</string>
     <string name="import_failed">Couldn\'t read that file as a sound.</string>
     <string name="sound_not_here">%1$s (not on this phone yet: rings with the default until it arrives)</string>
     <string name="your_sounds">Your sounds</string>
