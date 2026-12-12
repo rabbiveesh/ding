@@ -46,7 +46,7 @@ pub use set_groups::{group_by_set, SetGroup};
 pub use sets::{Set, SetClash, SetVersion};
 pub use sharing::{Kind, Sharing};
 pub use sound_book::SoundBook;
-pub use sounds::{audio_key, max_sound_ms, sound_bit_rate, ImportedSound};
+pub use sounds::{audio_key, max_sound_ms, sound_bit_rate, sound_sample_rate, ImportedSound};
 pub use store::{ChangeStore, StoreError};
 pub use sync::{sync_rules, syncs_to_cloud, SyncReport, SyncRules, Syncer};
 pub use timer_book::TimerBook;

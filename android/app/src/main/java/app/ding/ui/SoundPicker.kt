@@ -23,7 +23,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -35,6 +37,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.core.content.IntentCompat
 import androidx.media3.common.C
+import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import app.ding.R
 import app.ding.core.DingException
@@ -48,7 +51,12 @@ import app.ding.sounds.playable
 import app.ding.sounds.ringtoneTitle
 import app.ding.sounds.title
 import app.ding.sounds.uri
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Picks a sound: the phone's alarm sound, one that comes with the app, or any ringtone on
@@ -61,45 +69,34 @@ fun SoundPicker(current: Sound?, inheritLabel: String?, onPick: (Sound?) -> Unit
     var chosen by remember { mutableStateOf(current) }
     val preview = rememberPreview()
     val scope = rememberCoroutineScope()
-    var importing by remember { mutableStateOf(false) }
     var importProblem by remember { mutableStateOf<String?>(null) }
-    var clipping by remember { mutableStateOf<ImportedSound?>(null) }
-    val imported = remember(importing) {
+    var clipping by remember { mutableStateOf<ClipSource?>(null) }
+    var imports by remember { mutableIntStateOf(0) }
+    val imported = remember(imports) {
         try {
             context.soundBook()?.sounds().orEmpty()
         } catch (_: DingException) {
             emptyList()
         }
     }
-    val importFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            importing = true
-            importProblem = null
-            importProblem = when (val result = importSound(context, uri)) {
-                is Imported.Done -> {
-                    clipping = result.sound
-                    null
-                }
-                is Imported.Failed -> result.message
-            }
-            importing = false
-        }
-    }
-    // A ringtone from the phone is imported, so it rings the same on every phone; one Ding
-    // can't read can't be chosen (a sound only one phone has can't be saved at all).
-    val pickFromPhone = rememberLauncherForActivityResult(PickRingtone) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+    val readFailed = stringResource(R.string.import_failed)
+    // A file, or a ringtone from the phone (imported too, so it rings the same on every phone:
+    // a sound only one phone has can't be saved at all). Compressing starts at once, in the
+    // background, while the user chooses the part to ring.
+    val startImport = { uri: Uri, name: String? ->
         preview.stop()
+        importProblem = null
         scope.launch {
-            importing = true
-            importProblem = null
-            when (val result = importSound(context, uri, ringtoneTitle(context, uri))) {
-                is Imported.Done -> onPick(Sound.Imported(result.sound.hash, 0u, result.sound.durationMs))
-                is Imported.Failed -> importProblem = result.message
-            }
-            importing = false
+            val source = startImporting(context, scope, uri, name) { imports++ }
+            if (source == null) importProblem = readFailed else clipping = source
         }
+        Unit
+    }
+    val importFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let { startImport(it, null) }
+    }
+    val pickFromPhone = rememberLauncherForActivityResult(PickRingtone) { uri ->
+        uri?.let { startImport(it, ringtoneTitle(context, it)) }
     }
     val options = buildList {
         if (inheritLabel != null) add(null to inheritLabel)
@@ -138,13 +135,13 @@ fun SoundPicker(current: Sound?, inheritLabel: String?, onPick: (Sound?) -> Unit
                 imported.forEach { sound ->
                     TextButton(onClick = {
                         preview.stop()
-                        clipping = sound
+                        clipping = ClipSource.Saved(sound)
                     }) {
                         Text(if (sound.here) sound.name else stringResource(R.string.sound_not_here, sound.name))
                     }
                 }
-                TextButton(onClick = { importFile.launch(arrayOf("audio/*")) }, enabled = !importing) {
-                    Text(stringResource(if (importing) R.string.importing_sound else R.string.import_sound))
+                TextButton(onClick = { importFile.launch(arrayOf("audio/*")) }) {
+                    Text(stringResource(R.string.import_sound))
                 }
                 importProblem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
@@ -162,9 +159,9 @@ fun SoundPicker(current: Sound?, inheritLabel: String?, onPick: (Sound?) -> Unit
             }) { Text(stringResource(R.string.cancel)) }
         }
     )
-    clipping?.let { sound ->
+    clipping?.let { source ->
         ClipEditor(
-            sound,
+            source,
             current as? Sound.Imported,
             onPick = {
                 preview.stop()
@@ -176,6 +173,38 @@ fun SoundPicker(current: Sound?, inheritLabel: String?, onPick: (Sound?) -> Unit
     }
 }
 
+/** What the clip editor chooses a part of: a sound already imported, or one being imported. */
+private sealed interface ClipSource {
+    val name: String
+    val durationMs: UInt
+
+    /** What a clip from [startMs] to [endMs] plays, to try it. */
+    fun playable(context: Context, startMs: UInt, endMs: UInt): MediaItem?
+
+    data class Saved(val sound: ImportedSound) : ClipSource {
+        override val name get() = sound.name
+        override val durationMs get() = sound.durationMs
+
+        override fun playable(context: Context, startMs: UInt, endMs: UInt) =
+            Sound.Imported(sound.hash, startMs, endMs).playable(context)
+    }
+
+    /**
+     * A file being compressed in the background: tried from the file itself (instant), and
+     * kept once [result] is ready, as only then is it known by the hash of its audio.
+     */
+    class Importing(
+        override val name: String,
+        override val durationMs: UInt,
+        val uri: Uri,
+        val result: Deferred<Imported>,
+        val progress: State<Int>
+    ) : ClipSource {
+        override fun playable(context: Context, startMs: UInt, endMs: UInt) =
+            playable(uri, startMs.toLong() until endMs.toLong())
+    }
+}
+
 /** What importing a file came to. */
 private sealed interface Imported {
     data class Done(val sound: ImportedSound) : Imported
@@ -183,48 +212,66 @@ private sealed interface Imported {
     data class Failed(val message: String) : Imported
 }
 
-/** Compresses the file at [uri] and keeps it as an imported sound, named after the file. */
-private suspend fun importSound(context: Context, uri: Uri, name: String? = null): Imported {
-    val failed = Imported.Failed(context.getString(R.string.import_failed))
-    val book = context.soundBook() ?: return failed
-    val compressed = SoundImport.compress(context, uri) ?: return failed
-    val named = name ?: context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-        ?.use { if (it.moveToFirst()) it.getString(0) else null }
+/**
+ * Starts importing [uri] (named [name], else after the file) in [scope]: compressing in the
+ * background, then keeping it as an imported sound and calling [onKept]. None if the phone
+ * can't read it as a sound at all.
+ */
+private suspend fun startImporting(
+    context: Context,
+    scope: CoroutineScope,
+    uri: Uri,
+    name: String?,
+    onKept: () -> Unit
+): ClipSource.Importing? {
+    val durationMs = SoundImport.durationMs(context, uri) ?: return null
+    val named = name ?: withContext(Dispatchers.IO) {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { if (it.moveToFirst()) it.getString(0) else null }
+    }
         ?.substringBeforeLast('.')
         ?.takeIf { it.isNotBlank() }
         ?: context.getString(R.string.your_sounds)
-    return try {
-        Imported.Done(
-            book.import(
-                compressed.audio,
-                named,
-                compressed.durationMs.toUInt(),
-                System.currentTimeMillis().toDouble()
-            )
-        )
-    } catch (e: DingException) {
-        Imported.Failed(e.userMessage)
+    val progress = mutableIntStateOf(0)
+    val result = scope.async {
+        val failed = Imported.Failed(context.getString(R.string.import_failed))
+        val book = context.soundBook() ?: return@async failed
+        val compressed = SoundImport.compress(context, uri) { progress.intValue = it } ?: return@async failed
+        try {
+            Imported.Done(
+                book.import(
+                    compressed.audio,
+                    named,
+                    compressed.durationMs.toUInt(),
+                    System.currentTimeMillis().toDouble()
+                )
+            ).also { onKept() }
+        } catch (e: DingException) {
+            Imported.Failed(e.userMessage)
+        }
     }
+    return ClipSource.Importing(named, durationMs.toUInt(), uri, result, progress)
 }
 
-/** Chooses the stretch of [sound] to ring with, playing it to try. */
+/** Chooses the stretch of [source] to ring with, playing it to try. */
 @Composable
-private fun ClipEditor(sound: ImportedSound, current: Sound.Imported?, onPick: (Sound) -> Unit, onDismiss: () -> Unit) {
+private fun ClipEditor(source: ClipSource, current: Sound.Imported?, onPick: (Sound) -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val preview = rememberPreview()
-    val length = sound.durationMs.toFloat()
-    val start0 = current?.takeIf { it.hash == sound.hash }?.startMs?.toFloat() ?: 0f
-    val end0 = current?.takeIf { it.hash == sound.hash }?.endMs?.toFloat() ?: minOf(length, 30_000f)
-    var range by remember { mutableStateOf(start0..end0) }
-    val clip = {
-        Sound.Imported(
-            sound.hash,
-            range.start.toUInt(),
-            range.endInclusive.toUInt().coerceAtLeast(
-                range.start.toUInt() + 1u
-            )
+    val scope = rememberCoroutineScope()
+    val length = source.durationMs.toFloat().coerceAtLeast(1f)
+    val saved = (source as? ClipSource.Saved)?.sound
+    val same = current?.takeIf { saved != null && it.hash == saved.hash }
+    var range by remember {
+        mutableStateOf(
+            (same?.startMs?.toFloat() ?: 0f)..(same?.endMs?.toFloat() ?: minOf(length, 30_000f))
         )
     }
+    var waiting by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    val start = { range.start.toUInt() }
+    val end = { range.endInclusive.toUInt().coerceAtLeast(range.start.toUInt() + 1u) }
+    val here = saved?.here ?: true
     AlertDialog(
         onDismissRequest = {
             preview.stop()
@@ -233,25 +280,43 @@ private fun ClipEditor(sound: ImportedSound, current: Sound.Imported?, onPick: (
         title = { Text(stringResource(R.string.choose_clip)) },
         text = {
             Column {
-                Text(sound.name, style = MaterialTheme.typography.titleMedium)
+                Text(source.name, style = MaterialTheme.typography.titleMedium)
                 RangeSlider(value = range, onValueChange = { range = it }, valueRange = 0f..length)
-                Text(
-                    stringResource(
-                        R.string.clip_range,
-                        formatClipTime(range.start.toUInt()),
-                        formatClipTime(range.endInclusive.toUInt())
-                    )
-                )
-                TextButton(onClick = { preview.play(context, clip()) }, enabled = sound.here) {
+                Text(stringResource(R.string.clip_range, formatClipTime(start()), formatClipTime(end())))
+                TextButton(onClick = {
+                    preview.play(context, source.playable(context, start(), end()))
+                }, enabled = here) {
                     Text(stringResource(R.string.play_clip))
                 }
+                (source as? ClipSource.Importing)?.let {
+                    if (!it.result.isCompleted) {
+                        Text(
+                            stringResource(R.string.compressing_sound, it.progress.value),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+                problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
-            TextButton(onClick = {
-                preview.stop()
-                onPick(clip())
-            }) { Text(stringResource(R.string.done)) }
+            TextButton(
+                onClick = {
+                    preview.stop()
+                    when (source) {
+                        is ClipSource.Saved -> onPick(Sound.Imported(source.sound.hash, start(), end()))
+                        is ClipSource.Importing -> scope.launch {
+                            waiting = true
+                            when (val result = source.result.await()) {
+                                is Imported.Done -> onPick(Sound.Imported(result.sound.hash, start(), end()))
+                                is Imported.Failed -> problem = result.message
+                            }
+                            waiting = false
+                        }
+                    }
+                },
+                enabled = !waiting
+            ) { Text(stringResource(if (waiting) R.string.finishing_import else R.string.done)) }
         },
         dismissButton = {
             TextButton(onClick = {
@@ -266,9 +331,11 @@ private fun ClipEditor(sound: ImportedSound, current: Sound.Imported?, onPick: (
 class Preview {
     private var playing: ExoPlayer? = null
 
-    fun play(context: Context, sound: Sound?) {
+    fun play(context: Context, sound: Sound?) = play(context, sound?.playable(context))
+
+    fun play(context: Context, item: MediaItem?) {
         stop()
-        val item = sound?.playable(context) ?: return
+        if (item == null) return
         playing = ExoPlayer.Builder(context).build().apply {
             setAudioAttributes(
                 androidx.media3.common.AudioAttributes.Builder().setUsage(C.USAGE_ALARM).build(),
