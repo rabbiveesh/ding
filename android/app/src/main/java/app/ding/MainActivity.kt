@@ -6,6 +6,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
@@ -78,7 +80,15 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         ) { padding ->
-                            NavHost(nav, startDestination = Tab.NOW.route, modifier = Modifier.padding(padding)) {
+                            // Tabs swap at once, with the tab bar: Navigation's default slow crossfade
+                            // made the content lag behind the tab that had already lit up.
+                            NavHost(
+                                nav,
+                                startDestination = Tab.NOW.route,
+                                modifier = Modifier.padding(padding),
+                                enterTransition = { EnterTransition.None },
+                                exitTransition = { ExitTransition.None }
+                            ) {
                                 composable(Tab.NOW.route) { NowScreen(timers, onOpenSync = { nav.navigate(SYNC) }) }
                                 composable(Tab.SETS.route) { SetsScreen(sets, timers, alarms) }
                                 composable(SYNC) { SyncScreen(onBack = { nav.popBackStack() }) }
