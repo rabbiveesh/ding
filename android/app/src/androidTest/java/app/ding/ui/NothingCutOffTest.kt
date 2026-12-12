@@ -126,25 +126,31 @@ class NothingCutOffTest {
             val layouts = mutableListOf<TextLayoutResult>()
             node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
             val text = layouts.joinToString { it.layoutInput.text.text }
+            val sideways = node.inside(SemanticsProperties.HorizontalScrollAxisRange)
+            val upAndDown = node.inside(SemanticsProperties.VerticalScrollAxisRange)
+            // Scrolled wholly out of view is fine; out of view with nothing to scroll is cut off.
+            val scrolledAway = node.boundsInRoot.isEmpty && (sideways || upAndDown)
             listOfNotNull(
-                layouts.firstOrNull { it.hasVisualOverflow }?.let {
-                    "\"$text\" doesn't fit its lines (laid out ${it.size}, needs ${it.multiParagraph.width}x" +
-                        "${it.multiParagraph.height}, across ${it.didOverflowWidth}, down ${it.didOverflowHeight}, " +
-                        "lines ${it.multiParagraph.didExceedMaxLines}, constraints ${it.layoutInput.constraints}, " +
-                        "node ${node.size})"
-                },
+                "\"$text\" doesn't fit its lines".takeIf { layouts.any { it.cutsOff() } },
                 "\"$text\" runs past the side of what holds it".takeIf {
-                    !node.inside(SemanticsProperties.HorizontalScrollAxisRange) &&
-                        node.boundsInRoot.width + 1f < node.size.width
+                    !scrolledAway && !sideways && node.boundsInRoot.width + 1f < node.size.width
                 },
                 "\"$text\" runs past the top or bottom of what holds it".takeIf {
-                    !node.inside(SemanticsProperties.VerticalScrollAxisRange) &&
-                        node.boundsInRoot.height + 1f < node.size.height
+                    !scrolledAway && !upAndDown && node.boundsInRoot.height + 1f < node.size.height
                 }
             )
         }
         assertEquals(emptyList<String>(), cutOff)
     }
+
+    /**
+     * Whether some text is dropped or drawn past the box it was given: lines beyond its limit, more
+     * height than it got, or a line wider than the box. (`hasVisualOverflow` won't do: a
+     * paragraph is laid out as wide as it may grow, so it says "too wide" for nearly everything.)
+     */
+    private fun TextLayoutResult.cutsOff() = multiParagraph.didExceedMaxLines ||
+        multiParagraph.height > size.height + 1f ||
+        (0 until lineCount).any { getLineRight(it) - getLineLeft(it) > size.width + 1f }
 
     /** Whether a container that scrolls that way holds this node, so being partly out of view is fine. */
     private fun SemanticsNode.inside(scrolling: androidx.compose.ui.semantics.SemanticsPropertyKey<*>) =
