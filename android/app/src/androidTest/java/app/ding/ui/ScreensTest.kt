@@ -1,11 +1,13 @@
 package app.ding.ui
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -112,6 +114,18 @@ class ScreensTest {
         assertEquals(listOf("Rise", "Mix"), phone.timers.timers().map { it.name })
         compose.onNodeWithText(context.getString(R.string.run_in_order)).performClick()
         assertEquals(listOf("Rise"), phone.running.running().map { it.name })
+    }
+
+    @OptIn(ExperimentalTestApi::class) // performCustomAccessibilityActionWithLabel
+    @Test
+    fun with_talkback_a_timer_moves_down_its_set_without_dragging() {
+        val bread = phone.sets.addSet("Bread", Sound.PhoneAlarm, Vibration.STANDARD, phone.now())
+        listOf("Mix", "Rise").forEach { phone.timers.addTimer(it, 600u, bread.id, phone.now()) }
+        showSets() // The only set is open when the tab opens.
+
+        compose.onNodeWithText("Mix").performCustomAccessibilityActionWithLabel(context.getString(R.string.move_down))
+
+        assertEquals(listOf("Rise", "Mix"), phone.timers.timers().map { it.name })
     }
 
     private fun showSets() {

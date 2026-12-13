@@ -51,7 +51,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -291,15 +293,14 @@ fun SetsScreen(
                                 onRingHere = { alarmsModel.setRingHere(onPhone.alarm, it) }
                             )
                         }
-                        // Shown in the order they run in; the drag handle moves one, and the new order is saved at once.
+                        // Shown in the order they run in; the drag handle (or, with TalkBack, the row's
+                        // move up and move down actions) moves one, and the new order is saved at once.
                         var order by remember(group.timers) { mutableStateOf(group.timers) }
-                        ReorderableColumn(
-                            list = order,
-                            onSettle = { from, to ->
-                                order = order.toMutableList().apply { add(to, removeAt(from)) }
-                                timersModel.reorder(order.map { it.id })
-                            }
-                        ) { _, timer, isDragging ->
+                        val move = { from: Int, to: Int ->
+                            order = order.toMutableList().apply { add(to, removeAt(from)) }
+                            timersModel.reorder(order.map { it.id })
+                        }
+                        ReorderableColumn(list = order, onSettle = move) { index, timer, isDragging ->
                             key(timer.id) {
                                 ReorderableItem {
                                     TimerRow(
@@ -308,6 +309,8 @@ fun SetsScreen(
                                         isNew = timer.id in news,
                                         isDragging = isDragging,
                                         handle = Modifier.draggableHandle(),
+                                        onMoveUp = { move(index, index - 1) }.takeIf { index > 0 },
+                                        onMoveDown = { move(index, index + 1) }.takeIf { index < order.lastIndex },
                                         onPickVersion = { pickingTimer = it },
                                         onEdit = { editingTimer = TimerEditing.Existing(timer) },
                                         run = running.firstOrNull { it.timerId == timer.id },
@@ -539,7 +542,8 @@ private fun SetSection(
 
 /**
  * A saved timer inside its set: tap it to change it, the play button to start it, or drag [handle] to move it
- * up or down the set's order. While it runs ([run]), or waits its turn in a series, the row says so.
+ * up or down the set's order. [onMoveUp] and [onMoveDown] do the same for TalkBack, as the row's
+ * actions (null at the top and the bottom). While it runs ([run]), or waits its turn in a series, the row says so.
  */
 @Composable
 private fun TimerRow(
@@ -548,18 +552,38 @@ private fun TimerRow(
     isNew: Boolean,
     isDragging: Boolean,
     handle: Modifier,
+    onMoveUp: (() -> Unit)?,
+    onMoveDown: (() -> Unit)?,
     run: RunningTimer?,
     isWaiting: Boolean,
     onPickVersion: (TimerClash) -> Unit,
     onEdit: () -> Unit,
     onStart: () -> Unit
 ) {
+    val moveUp = stringResource(R.string.move_up)
+    val moveDown = stringResource(R.string.move_down)
     Row(
         Modifier
             .fillMaxWidth()
             .background(if (isDragging) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface)
             .heightIn(min = 60.dp)
-            .clickable(onClick = onEdit),
+            .clickable(onClick = onEdit)
+            .semantics {
+                customActions = listOfNotNull(
+                    onMoveUp?.let {
+                        CustomAccessibilityAction(moveUp) {
+                            it()
+                            true
+                        }
+                    },
+                    onMoveDown?.let {
+                        CustomAccessibilityAction(moveDown) {
+                            it()
+                            true
+                        }
+                    }
+                )
+            },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
