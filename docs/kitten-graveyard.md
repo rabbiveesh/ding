@@ -15,3 +15,15 @@ toll and fix it.
   wording next to the error, enforced by the compiler, is worth more than translation for an
   app that isn't translated.
 - **Dig it up when:** the app needs a second language.
+
+## The fade at a scrolling dialog's edge is drawn by hand
+
+- **Since:** keyboard-safe dialogs (PR #20).
+- **The shortcut:** `Modifier.fadedEdges` in `android/app/src/main/java/app/ding/ui/Dialogs.kt`
+  draws a gradient over a scrolling column's top or bottom edge when there is more beyond it,
+  in about 15 lines, instead of using a library.
+- **Why it's accepted:** Compose has no fading edge of its own, and the libraries that add one
+  are small, single-maintainer projects. A new dependency for 15 lines of drawing costs more
+  than it saves.
+- **Dig it up when:** fades are needed in more places or in more kinds (sideways, lazy lists),
+  or Compose gains a built-in fading edge.
