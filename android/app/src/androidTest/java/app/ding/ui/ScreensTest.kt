@@ -1,6 +1,7 @@
 package app.ding.ui
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -115,6 +116,7 @@ class ScreensTest {
         assertEquals(listOf("Rise"), phone.running.running().map { it.name })
     }
 
+    @OptIn(ExperimentalTestApi::class) // performCustomAccessibilityActionWithLabel
     @Test
     fun with_talkback_a_timer_moves_down_its_set_without_dragging() {
         val bread = phone.sets.addSet("Bread", Sound.PhoneAlarm, Vibration.STANDARD, phone.now())
