@@ -27,6 +27,35 @@ pub struct Alarm {
     pub sound: Option<Sound>,
     /// When it was set (or its time or days last changed): it rings only after this.
     pub armed_at_ms: f64,
+    /// The local day whose ring the user chose to skip ("Skip once"), if any. Only a ring
+    /// still to come matters: once that day is past, the alarm simply rings as before.
+    pub skipped_on: Option<Day>,
+}
+
+/// A day on the calendar, in the phone's local time.
+#[derive(uniffi::Record, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Day {
+    pub year: i16,
+    /// 1 (January) to 12.
+    pub month: u8,
+    /// 1 to 31.
+    pub day: u8,
+}
+
+impl From<Date> for Day {
+    fn from(date: Date) -> Self {
+        Day {
+            year: date.year(),
+            month: date.month() as u8,
+            day: date.day() as u8,
+        }
+    }
+}
+
+impl Day {
+    fn date(self) -> Option<Date> {
+        Date::new(self.year, self.month as i8, self.day as i8).ok()
+    }
 }
 
 /// One field of an alarm, set to a new value.
@@ -39,6 +68,9 @@ pub enum AlarmEdit {
     SetId(Option<String>),
     Sound(Option<Sound>),
     ArmedAt(f64),
+    /// "Skip once": the day whose ring is skipped, or none to ring as usual. A user decision
+    /// about the alarm itself, so it syncs like the alarm (unlike dismiss and snooze).
+    SkippedOn(Option<Day>),
 }
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -49,6 +81,7 @@ pub enum AlarmField {
     SetId,
     Sound,
     ArmedAt,
+    SkippedOn,
 }
 
 pub type AlarmChange = Change<AlarmEdit>;
@@ -62,6 +95,7 @@ pub struct AlarmDraft {
     set_id: Option<String>,
     sound: Option<Sound>,
     armed_at_ms: Option<f64>,
+    skipped_on: Option<Day>,
 }
 
 impl Record for AlarmDraft {
@@ -76,6 +110,7 @@ impl Record for AlarmDraft {
             AlarmEdit::SetId(_) => AlarmField::SetId,
             AlarmEdit::Sound(_) => AlarmField::Sound,
             AlarmEdit::ArmedAt(_) => AlarmField::ArmedAt,
+            AlarmEdit::SkippedOn(_) => AlarmField::SkippedOn,
         }
     }
 
@@ -87,6 +122,7 @@ impl Record for AlarmDraft {
             AlarmEdit::SetId(set_id) => self.set_id = set_id.clone(),
             AlarmEdit::Sound(sound) => self.sound = sound.clone(),
             AlarmEdit::ArmedAt(at) => self.armed_at_ms = Some(*at),
+            AlarmEdit::SkippedOn(day) => self.skipped_on = *day,
         }
     }
 }
@@ -111,6 +147,7 @@ impl AlarmDraft {
             set_id: self.set_id,
             sound: self.sound,
             armed_at_ms: self.armed_at_ms?,
+            skipped_on: self.skipped_on,
         })
     }
 }
@@ -179,6 +216,8 @@ pub enum AlarmError {
     BadTime(u16),
     #[error("alarm {0} is gone")]
     Gone(String),
+    #[error("alarm {0} rings once, so it has no ring to skip")]
+    RingsOnce(String),
 }
 
 impl UserFacing for AlarmError {
@@ -186,6 +225,9 @@ impl UserFacing for AlarmError {
         match self {
             AlarmError::BadTime(_) => "Pick a time of day for the alarm.",
             AlarmError::Gone(_) => "That alarm has been deleted.",
+            AlarmError::RingsOnce(_) => {
+                "This alarm rings only once. Switch it off instead of skipping it."
+            }
         }
         .to_string()
     }
@@ -234,14 +276,59 @@ pub fn alarm_edits(before: Option<&Alarm>, after: &Alarm, now_ms: f64) -> Vec<Ed
         before.is_none() || time_changed || days_changed,
         AlarmEdit::ArmedAt(now_ms),
     );
+    // Moving the alarm sets it afresh, so a skip chosen for its old time goes too.
+    let skipped_on = if time_changed || days_changed {
+        None
+    } else {
+        after.skipped_on
+    };
+    set(
+        before.map_or(skipped_on.is_some(), |b| b.skipped_on != skipped_on),
+        AlarmEdit::SkippedOn(skipped_on),
+    );
     edits
 }
 
-/// The moment the alarm rings on local `date` in `tz`, if `date` is one of its days. A time
-/// skipped by a clock change rings at the first moment after the gap.
+/// The edits for "Skip once": the alarm's ring at `ring_ms` (its next one) doesn't happen,
+/// and it rings as usual after that. Only a repeating alarm has a ring to skip; one that
+/// rings once is switched off instead.
+pub fn skip_edits(
+    alarm: &Alarm,
+    ring_ms: f64,
+    tz: &TimeZone,
+) -> Result<Vec<Edit<AlarmEdit>>, AlarmError> {
+    if alarm.weekdays.is_empty() {
+        return Err(AlarmError::RingsOnce(alarm.id.clone()));
+    }
+    let day = local_date(ring_ms, tz).map(Day::from);
+    Ok(vec![Edit::Set(AlarmEdit::SkippedOn(day))])
+}
+
+/// The edits that undo "Skip once": the alarm rings at its next time after all.
+pub fn unskip_edits() -> Vec<Edit<AlarmEdit>> {
+    vec![Edit::Set(AlarmEdit::SkippedOn(None))]
+}
+
+/// The ring the user skipped, if it is still to come after `now_ms` (and the alarm would
+/// otherwise ring then).
+pub fn skipped_ring(alarm: &Alarm, now_ms: f64, tz: &TimeZone) -> Option<f64> {
+    let date = alarm.skipped_on?.date()?;
+    let unskipped = Alarm {
+        skipped_on: None,
+        ..alarm.clone()
+    };
+    on(&unskipped, date, tz).filter(|&at| at > now_ms && at > alarm.armed_at_ms)
+}
+
+/// The moment the alarm rings on local `date` in `tz`, if `date` is one of its days (and not
+/// the day the user skipped). A time skipped by a clock change rings at the first moment
+/// after the gap.
 fn on(alarm: &Alarm, date: Date, tz: &TimeZone) -> Option<f64> {
     let day = Weekday::from(date.weekday());
     if !alarm.weekdays.is_empty() && !alarm.weekdays.contains(&day) {
+        return None;
+    }
+    if alarm.skipped_on.and_then(Day::date) == Some(date) {
         return None;
     }
     let hour = (alarm.minute_of_day / 60) as i8;
@@ -329,6 +416,7 @@ mod tests {
             set_id: None,
             sound: None,
             armed_at_ms,
+            skipped_on: None,
         }
     }
 
@@ -439,5 +527,79 @@ mod tests {
             checked(alarm(24 * 60, vec![], 0.0)),
             Err(AlarmError::BadTime(1440))
         );
+    }
+
+    fn weekdays_only() -> Vec<Weekday> {
+        vec![
+            Weekday::Monday,
+            Weekday::Tuesday,
+            Weekday::Wednesday,
+            Weekday::Thursday,
+            Weekday::Friday,
+        ]
+    }
+
+    #[test]
+    fn a_skipped_alarm_misses_just_its_next_ring_and_rings_as_usual_after() {
+        // Thursday 10 December 2026, 21:00; it would ring Friday at 07:00.
+        let evening = at(LONDON, 2026, 12, 10, 21, 0);
+        let work = alarm(SEVEN, weekdays_only(), 0.0);
+        let friday = at(LONDON, 2026, 12, 11, 7, 0);
+        let Edit::Set(AlarmEdit::SkippedOn(day)) =
+            skip_edits(&work, friday, &tz(LONDON)).unwrap().remove(0)
+        else {
+            panic!("skipping sets the skipped day");
+        };
+        let skipped = Alarm {
+            skipped_on: day,
+            ..work
+        };
+        assert_eq!(
+            next_ring(&skipped, 0.0, evening, &tz(LONDON)),
+            Some(at(LONDON, 2026, 12, 14, 7, 0)),
+            "it rings Monday, not Friday"
+        );
+        assert_eq!(skipped_ring(&skipped, evening, &tz(LONDON)), Some(friday));
+        assert_eq!(
+            last_ring(&skipped, 0.0, evening, friday + 60_000.0, &tz(LONDON)),
+            None,
+            "nothing rings on the skipped morning"
+        );
+        // Once the skipped morning is past, it no longer shows as skipped.
+        assert_eq!(skipped_ring(&skipped, friday + 1.0, &tz(LONDON)), None);
+    }
+
+    #[test]
+    fn an_alarm_that_rings_once_cant_be_skipped() {
+        let once = alarm(SEVEN, vec![], 0.0);
+        assert_eq!(
+            skip_edits(&once, 1.0, &tz(LONDON)),
+            Err(AlarmError::RingsOnce("a1".to_string()))
+        );
+    }
+
+    #[test]
+    fn moving_a_skipped_alarm_to_another_time_drops_the_skip() {
+        let before = Alarm {
+            skipped_on: Some(Day {
+                year: 2026,
+                month: 12,
+                day: 11,
+            }),
+            ..alarm(SEVEN, weekdays_only(), 0.0)
+        };
+        let moved = Alarm {
+            minute_of_day: SEVEN + 30,
+            ..before.clone()
+        };
+        assert!(alarm_edits(Some(&before), &moved, 5.0)
+            .contains(&Edit::Set(AlarmEdit::SkippedOn(None))));
+        let renamed = Alarm {
+            name: Some("Gym".to_string()),
+            ..before.clone()
+        };
+        assert!(!alarm_edits(Some(&before), &renamed, 5.0)
+            .iter()
+            .any(|e| matches!(e, Edit::Set(AlarmEdit::SkippedOn(_)))));
     }
 }

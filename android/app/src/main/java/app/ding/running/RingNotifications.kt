@@ -11,6 +11,7 @@ import app.ding.MainActivity
 import app.ding.R
 import app.ding.core.RingingAlarm
 import app.ding.core.RunningTimer
+import app.ding.core.UpcomingAlarm
 import app.ding.ui.RingActivity
 import app.ding.ui.alarmTitle
 import app.ding.ui.displayName
@@ -19,6 +20,7 @@ import app.ding.ui.displayName
 object RingNotifications {
     private const val RUNNING = "running"
     private const val RINGING = "ringing"
+    private const val UPCOMING = "upcoming"
     private const val GROUP = "running_timers"
 
     fun createChannels(context: Context) {
@@ -33,6 +35,10 @@ object RingNotifications {
                     .setName(context.getString(R.string.channel_ringing))
                     .setSound(null, null)
                     .setVibrationEnabled(false)
+                    .build(),
+                NotificationChannelCompat.Builder(UPCOMING, NotificationManagerCompat.IMPORTANCE_LOW)
+                    .setName(context.getString(R.string.channel_upcoming))
+                    .setShowBadge(false)
                     .build()
             )
         )
@@ -92,6 +98,34 @@ object RingNotifications {
         )
         .addAction(0, context.getString(R.string.snooze), alarmAction(context, AlarmActionReceiver.SNOOZE, alarm))
         .build()
+
+    /** The next alarm, a while before it rings: when, with "Skip once" (if it repeats) and Open. */
+    fun upcoming(context: Context, upcoming: UpcomingAlarm): Notification {
+        val alarm = upcoming.alarm.alarm
+        val builder = NotificationCompat.Builder(context, UPCOMING)
+            .setSmallIcon(R.drawable.ic_timer)
+            .setContentTitle(context.getString(R.string.upcoming_alarm))
+            .setContentText(alarmTitle(alarm.name, alarm.minuteOfDay))
+            .setWhen(upcoming.ringMs.toLong())
+            .setShowWhen(true)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setContentIntent(openApp(context))
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+        if (upcoming.alarm.canSkip) {
+            builder.addAction(
+                0,
+                context.getString(R.string.skip_once),
+                PendingIntent.getBroadcast(
+                    context,
+                    0,
+                    AlarmActionReceiver.intent(context, AlarmActionReceiver.SKIP_ONCE, alarm.id),
+                    PendingIntent.FLAG_IMMUTABLE
+                )
+            )
+        }
+        return builder.addAction(0, context.getString(R.string.open), openApp(context)).build()
+    }
 
     private fun ringingBuilder(context: Context): NotificationCompat.Builder {
         val ringScreen = PendingIntent.getActivity(

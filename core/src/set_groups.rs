@@ -93,9 +93,12 @@ mod tests {
                 set_id: set_id.map(str::to_string),
                 sound: None,
                 armed_at_ms: 0.0,
+                skipped_on: None,
             },
             ring_here: true,
             next_ring_ms: None,
+            skipped_ring_ms: None,
+            can_skip: false,
         }
     }
 

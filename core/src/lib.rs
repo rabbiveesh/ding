@@ -31,8 +31,8 @@ mod timers;
 mod versions;
 mod widget;
 
-pub use alarm_book::{AlarmBook, AlarmOnPhone, RingingAlarm};
-pub use alarms::{Alarm, AlarmClash, AlarmVersion};
+pub use alarm_book::{AlarmBook, AlarmOnPhone, RingingAlarm, UpcomingAlarm};
+pub use alarms::{Alarm, AlarmClash, AlarmVersion, Day};
 pub use cloud::{BundlePage, Cloud, CloudBundle, CloudError, Space};
 pub use error::{DingError, UserFacing, UserMessage};
 pub use one_taps::{one_taps, OneTap};

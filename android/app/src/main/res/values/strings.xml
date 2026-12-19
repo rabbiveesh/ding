@@ -53,6 +53,13 @@
     <string name="every_day">Every day</string>
     <string name="list_separator">", "</string>
     <string name="next_ring">Rings %1$s</string>
+    <string name="skip_once">Skip once</string>
+    <string name="undo_skip">Undo skip</string>
+    <string name="skipped_rings_next">Skipped %1$s · rings next %2$s</string>
+    <string name="skipped">Skipped %1$s</string>
+    <string name="upcoming_alarm">Upcoming alarm</string>
+    <string name="channel_upcoming">Upcoming alarms</string>
+    <string name="open">Open</string>
     <string name="pin_to_widget">Show on the home screen widget</string>
     <string name="widget_description">Start timers with one tap, and see the ones running.</string>
     <string name="widget_cant_open">Open Ding to see what went wrong.</string>

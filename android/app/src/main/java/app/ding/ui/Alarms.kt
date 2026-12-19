@@ -126,6 +126,11 @@ class AlarmsViewModel(
 
     fun setRingHere(alarm: Alarm, on: Boolean) = edit { alarms.setRingHere(alarm.id, on) }
 
+    /** Skips the alarm's next ring, or undoes that if it is skipped. */
+    fun toggleSkip(onPhone: AlarmOnPhone) = edit {
+        if (onPhone.skippedRingMs != null) alarms.undoSkip(onPhone.alarm.id) else alarms.skipOnce(onPhone.alarm.id)
+    }
+
     private fun edit(block: () -> Unit) {
         try {
             block()
