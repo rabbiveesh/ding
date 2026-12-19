@@ -1,15 +1,14 @@
 package app.ding.running
 
 import android.Manifest
-import android.app.Activity
 import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Intent
 import android.os.Build
 import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
-import androidx.test.runner.lifecycle.Stage
 import app.ding.MainActivity
 import app.ding.OpenedBooks
 import app.ding.R
@@ -18,8 +17,8 @@ import app.ding.ui.formatTimeOfDay
 import java.util.Calendar
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -113,18 +112,17 @@ class UpcomingAlarmNoticeTest {
         alarmInAnHour()
         waitFor("the notice") { notice() != null }
 
-        notice()!!.notification.actions.first { it.title == context.getString(R.string.open) }.actionIntent.send()
-
-        var opened: Activity? = null
-        waitFor("the app to open") {
-            instrumentation.runOnMainSync {
-                opened = ActivityLifecycleMonitorRegistry.getInstance()
-                    .getActivitiesInStage(Stage.RESUMED)
-                    .firstOrNull { it is MainActivity }
-            }
-            opened != null
-        }
-        assertNotNull(opened)
-        opened?.finish()
+        val open = notice()!!.notification.actions.first { it.title == context.getString(R.string.open) }.actionIntent
+        // The same pending intent as the app's own "open Ding" one: the system sends it to
+        // MainActivity. (Sending it from a test is refused as a background start on newer
+        // Android, so this checks where it goes rather than going there.)
+        val openApp = PendingIntent.getActivity(
+            context,
+            0,
+            Intent(context, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_NO_CREATE
+        )
+        assertEquals(openApp, open)
+        assertTrue(open.isActivity)
     }
 }
