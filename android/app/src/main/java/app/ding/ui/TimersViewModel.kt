@@ -117,8 +117,8 @@ class TimersViewModel(
 
     /** The durations to offer as one tap: those run most often lately, in seconds, shortest first. */
     val quickStarts: StateFlow<List<UInt>> =
-        running.map { runs.widget(book.timers()).quickStartsSecs }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), runs.widget(book.timers()).quickStartsSecs)
+        running.map { runs.quickStarts() }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), runs.quickStarts())
 
     /** The one row of one-tap starts: the recents, then the usual durations no recent already starts. */
     val oneTaps: StateFlow<List<OneTap>> =

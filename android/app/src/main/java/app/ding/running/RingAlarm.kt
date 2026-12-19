@@ -9,6 +9,7 @@ import android.os.Build
 import app.ding.MainActivity
 import app.ding.core.DingException
 import app.ding.rings
+import app.ding.widget.DingWidgets.untilWidgetsRedrawn
 
 /** The one exact alarm the phone keeps: the next moment a running timer rings. */
 object RingAlarm {
@@ -44,6 +45,7 @@ object RingAlarm {
 class RingReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         context.rings()?.refresh()
+        untilWidgetsRedrawn()
     }
 }
 
@@ -68,5 +70,6 @@ class RescheduleReceiver : BroadcastReceiver() {
             }
             Intent.ACTION_TIMEZONE_CHANGED, Intent.ACTION_TIME_CHANGED -> rings.refresh()
         }
+        untilWidgetsRedrawn()
     }
 }

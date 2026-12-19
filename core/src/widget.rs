@@ -1,10 +1,15 @@
-//! What the home screen widget shows: saved timers to start with one tap (pinned ones, or
-//! else the most recently used), quick-start durations learned from history, and the timers
-//! running now.
+//! What the home screen widgets show. The timers widget: one-tap keys for saved timers
+//! (pinned ones, or else the most recently used) and quick-start durations learned from
+//! history, or the timers running now. The alarms widget: the next alarm to ring here, and
+//! the one after.
 
 use std::collections::BTreeMap;
 
-use crate::runs::{Run, RunningTimer};
+use jiff::tz::TimeZone;
+use jiff::Timestamp;
+
+use crate::alarm_book::AlarmOnPhone;
+use crate::runs::{Run, RunningTimer, Weekday};
 use crate::timers::Timer;
 
 /// The widget's rules, as data so they can be tuned in one place.
@@ -31,16 +36,207 @@ impl Default for WidgetRules {
     }
 }
 
-/// Everything the widget shows.
+/// One key on the timers widget: a tap starts it.
 #[derive(uniffi::Record, Clone, Debug, PartialEq)]
-pub struct Widget {
-    /// Saved timers to start with one tap.
-    pub timers: Vec<Timer>,
-    /// Whether those are the pinned timers (or, with none pinned, the most recently used).
-    pub pinned: bool,
-    /// Quick-start durations in seconds, shortest first.
-    pub quick_starts_secs: Vec<u32>,
-    pub running: Vec<RunningTimer>,
+pub struct TimerKey {
+    /// The saved timer it starts; none for a quick-start duration (a one-off).
+    pub timer_id: Option<String>,
+    pub name: Option<String>,
+    pub secs: u32,
+    /// The set it is in, for its colour.
+    pub set_id: Option<String>,
+}
+
+/// A running timer on the timers widget, with its set for the colour.
+#[derive(uniffi::Record, Clone, Debug, PartialEq)]
+pub struct TimerStrip {
+    pub timer: RunningTimer,
+    pub set_id: Option<String>,
+}
+
+/// What the timers widget shows.
+#[derive(uniffi::Enum, Clone, Debug, PartialEq)]
+pub enum TimersWidget {
+    /// Nothing running: keys to start a timer, saved timers first, then quick starts.
+    Keys { keys: Vec<TimerKey> },
+    /// Timers counting down, soonest first: one shows with +1 and Stop, several side by side.
+    Counting { timers: Vec<TimerStrip> },
+    /// A timer whose time is up: "Time's up", +1 and Dismiss.
+    Ringing { timer: TimerStrip },
+}
+
+/// The timers widget at `now_ms`.
+pub fn timers_widget(
+    saved: &[Timer],
+    history: &[Run],
+    running: Vec<RunningTimer>,
+    rules: &WidgetRules,
+    now_ms: f64,
+) -> TimersWidget {
+    let set_of = |timer: &RunningTimer| {
+        let id = timer.timer_id.as_deref()?;
+        saved.iter().find(|t| t.id == id)?.set_id.clone()
+    };
+    let mut strips: Vec<TimerStrip> = running
+        .into_iter()
+        .filter(|timer| timer.starts_at_ms <= now_ms)
+        .map(|timer| TimerStrip {
+            set_id: set_of(&timer),
+            timer,
+        })
+        .collect();
+    if let Some(ringing) = strips.iter().position(|s| s.timer.ringing) {
+        return TimersWidget::Ringing {
+            timer: strips.swap_remove(ringing),
+        };
+    }
+    if !strips.is_empty() {
+        strips.sort_by(|a, b| a.timer.ends_at_ms.total_cmp(&b.timer.ends_at_ms));
+        return TimersWidget::Counting { timers: strips };
+    }
+    let (timers, _) = widget_timers(saved, history, rules);
+    let keys = timers
+        .into_iter()
+        .map(|t| TimerKey {
+            timer_id: Some(t.id),
+            name: Some(t.name),
+            secs: t.duration_secs,
+            set_id: t.set_id,
+        })
+        .chain(
+            quick_starts(history, rules, now_ms)
+                .into_iter()
+                .map(|secs| TimerKey {
+                    timer_id: None,
+                    name: None,
+                    secs,
+                    set_id: None,
+                }),
+        )
+        .collect();
+    TimersWidget::Keys { keys }
+}
+
+/// Which day a ring is, as people say it.
+#[derive(uniffi::Enum, Clone, Copy, Debug, PartialEq)]
+pub enum RingDay {
+    Today,
+    Tomorrow,
+    /// Later this week (or the next): by its weekday.
+    On {
+        weekday: Weekday,
+    },
+}
+
+/// A run of weekdays in a row, as in "Sun–Thu".
+#[derive(uniffi::Record, Clone, Copy, Debug, PartialEq)]
+pub struct DayRun {
+    pub first: Weekday,
+    pub last: Weekday,
+}
+
+/// The next alarm on the alarms widget.
+#[derive(uniffi::Record, Clone, Debug, PartialEq)]
+pub struct NextAlarm {
+    pub alarm: AlarmOnPhone,
+    /// The ring shown: the next one, or the skipped one while the next ring is skipped.
+    pub ring_ms: f64,
+    pub day: RingDay,
+    /// Its weekdays as runs in a row, wrapping round the week; none for a one-time alarm.
+    pub day_runs: Vec<DayRun>,
+    /// Whether that ring is skipped ("Skipped Sun · rings next Mon", with "Undo skip").
+    pub skipped: bool,
+}
+
+/// A later ring, for "then 8:00 Sat".
+#[derive(uniffi::Record, Clone, Debug, PartialEq)]
+pub struct LaterRing {
+    pub minute_of_day: u16,
+    pub ring_ms: f64,
+    pub day: RingDay,
+}
+
+/// What the alarms widget shows.
+#[derive(uniffi::Record, Clone, Debug, PartialEq)]
+pub struct AlarmsWidget {
+    /// The next alarm to ring on this phone (or whose next ring the user skipped).
+    pub next: Option<NextAlarm>,
+    /// The ring after that one.
+    pub then: Option<LaterRing>,
+}
+
+/// The alarms widget at `now_ms` in `tz`, from the alarms as this phone sees them. Only
+/// alarms that ring here count.
+pub fn alarms_widget(alarms: &[AlarmOnPhone], now_ms: f64, tz: &TimeZone) -> AlarmsWidget {
+    // Every ring to come, skipped or not, soonest first.
+    let mut rings: Vec<(f64, bool, &AlarmOnPhone)> = alarms
+        .iter()
+        .filter(|a| a.ring_here)
+        .flat_map(|a| {
+            let next = a.next_ring_ms.map(|at| (at, false, a));
+            let skipped = a.skipped_ring_ms.map(|at| (at, true, a));
+            next.into_iter().chain(skipped)
+        })
+        .collect();
+    rings.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let next = rings.first().map(|&(ring_ms, skipped, alarm)| NextAlarm {
+        alarm: alarm.clone(),
+        ring_ms,
+        day: ring_day(ring_ms, now_ms, tz),
+        day_runs: day_runs(&alarm.alarm.weekdays),
+        skipped,
+    });
+    let then = rings
+        .iter()
+        .skip(1)
+        .find(|(_, skipped, _)| !skipped)
+        .map(|&(ring_ms, _, alarm)| LaterRing {
+            minute_of_day: alarm.alarm.minute_of_day,
+            ring_ms,
+            day: ring_day(ring_ms, now_ms, tz),
+        });
+    AlarmsWidget { next, then }
+}
+
+/// Which day `ring_ms` is, seen from `now_ms` in `tz`.
+pub fn ring_day(ring_ms: f64, now_ms: f64, tz: &TimeZone) -> RingDay {
+    let date = |ms: f64| {
+        Timestamp::from_millisecond(ms as i64)
+            .ok()
+            .map(|at| at.to_zoned_datetime(tz.clone()).date())
+    };
+    match (date(now_ms), date(ring_ms)) {
+        (Some(today), Some(day)) if day == today => RingDay::Today,
+        (Some(today), Some(day)) if today.tomorrow().ok() == Some(day) => RingDay::Tomorrow,
+        (_, Some(day)) => RingDay::On {
+            weekday: Weekday::from(day.weekday()),
+        },
+        _ => RingDay::Today,
+    }
+}
+
+/// Weekdays as runs of days in a row, wrapping round the week: Sunday to Thursday is one run.
+/// Each run starts on a day whose day before is not among them; every day is one run from
+/// Monday to Sunday.
+pub fn day_runs(weekdays: &[Weekday]) -> Vec<DayRun> {
+    let all = Weekday::all();
+    let has = |i: usize| weekdays.contains(&all[i % 7]);
+    if (0..7).all(has) {
+        return vec![DayRun {
+            first: Weekday::Monday,
+            last: Weekday::Sunday,
+        }];
+    }
+    (0..7)
+        .filter(|&i| has(i) && !has(i + 6))
+        .map(|start| {
+            let len = (start..start + 7).take_while(|&i| has(i)).count();
+            DayRun {
+                first: all[start],
+                last: all[(start + len - 1) % 7],
+            }
+        })
+        .collect()
 }
 
 /// The saved timers to show: the pinned ones by name, or with none pinned, the ones run most
@@ -210,6 +406,178 @@ mod tests {
         assert_eq!(
             quick_starts(&history, &WidgetRules::default(), 40.0 * DAY),
             vec![60, 180, 300, 600]
+        );
+    }
+
+    fn strip_of(name: &str, ends: f64, ringing: bool) -> RunningTimer {
+        RunningTimer {
+            run_id: name.to_string(),
+            timer_id: None,
+            name: Some(name.to_string()),
+            duration_secs: 60,
+            starts_at_ms: 0.0,
+            ends_at_ms: ends,
+            ringing,
+        }
+    }
+
+    #[test]
+    fn with_nothing_running_the_timers_widget_shows_saved_timers_then_quick_starts() {
+        let saved = [timer("a", "Eggs", true)];
+        let TimersWidget::Keys { keys } =
+            timers_widget(&saved, &[], vec![], &WidgetRules::default(), DAY)
+        else {
+            panic!("keys while nothing runs");
+        };
+        assert_eq!(keys[0].name.as_deref(), Some("Eggs"));
+        let secs: Vec<u32> = keys[1..].iter().map(|k| k.secs).collect();
+        assert_eq!(secs, vec![60, 180, 300, 600]);
+    }
+
+    #[test]
+    fn a_running_timer_turns_the_widget_into_its_countdown_and_a_ringing_one_wins() {
+        let rules = WidgetRules::default();
+        let counting = timers_widget(
+            &[],
+            &[],
+            vec![strip_of("Tea", 9.0, false), strip_of("Eggs", 5.0, false)],
+            &rules,
+            1.0,
+        );
+        let TimersWidget::Counting { timers } = counting else {
+            panic!("counting");
+        };
+        let names: Vec<_> = timers
+            .iter()
+            .map(|t| t.timer.name.clone().unwrap())
+            .collect();
+        assert_eq!(names, vec!["Eggs", "Tea"], "soonest first");
+
+        let ringing = timers_widget(
+            &[],
+            &[],
+            vec![strip_of("Tea", 9.0, false), strip_of("Eggs", 0.5, true)],
+            &rules,
+            1.0,
+        );
+        assert!(matches!(ringing, TimersWidget::Ringing { timer } if timer.timer.run_id == "Eggs"));
+    }
+
+    #[test]
+    fn a_running_timer_on_the_widget_takes_its_sets_colour() {
+        let mut eggs = timer("a", "Eggs", false);
+        eggs.set_id = Some("breakfast".to_string());
+        let running = RunningTimer {
+            timer_id: Some("a".to_string()),
+            ..strip_of("Eggs", 9.0, false)
+        };
+        let TimersWidget::Counting { timers } =
+            timers_widget(&[eggs], &[], vec![running], &WidgetRules::default(), 1.0)
+        else {
+            panic!("counting");
+        };
+        assert_eq!(timers[0].set_id.as_deref(), Some("breakfast"));
+    }
+
+    #[test]
+    fn sunday_to_thursday_reads_as_one_run_across_the_weekend() {
+        use Weekday::*;
+        assert_eq!(
+            day_runs(&[Monday, Tuesday, Wednesday, Thursday, Sunday]),
+            vec![DayRun {
+                first: Sunday,
+                last: Thursday
+            }]
+        );
+        assert_eq!(
+            day_runs(&[Monday, Wednesday]),
+            vec![
+                DayRun {
+                    first: Monday,
+                    last: Monday
+                },
+                DayRun {
+                    first: Wednesday,
+                    last: Wednesday
+                }
+            ]
+        );
+        assert_eq!(day_runs(&[]), vec![]);
+        assert_eq!(
+            day_runs(&Weekday::all()),
+            vec![DayRun {
+                first: Monday,
+                last: Sunday
+            }]
+        );
+    }
+
+    fn on_phone(id: &str, minute: u16, next: Option<f64>, skipped: Option<f64>) -> AlarmOnPhone {
+        AlarmOnPhone {
+            alarm: crate::alarms::Alarm {
+                id: id.to_string(),
+                name: None,
+                minute_of_day: minute,
+                weekdays: Weekday::all(),
+                set_id: None,
+                sound: None,
+                armed_at_ms: 0.0,
+                skipped_on: None,
+            },
+            ring_here: true,
+            next_ring_ms: next,
+            skipped_ring_ms: skipped,
+            can_skip: true,
+        }
+    }
+
+    #[test]
+    fn the_alarms_widget_shows_the_next_alarm_then_the_one_after() {
+        let hour = 60.0 * MINUTE;
+        // The epoch is a Thursday, 00:00 UTC.
+        let seven = on_phone("seven", 7 * 60, Some(7.0 * hour), None);
+        let eight = on_phone("eight", 8 * 60, Some(DAY + 8.0 * hour), None);
+        let widget = alarms_widget(&[eight, seven], 0.0, &TimeZone::UTC);
+        let next = widget.next.unwrap();
+        assert_eq!(next.alarm.alarm.id, "seven");
+        assert_eq!(next.day, RingDay::Today);
+        assert!(!next.skipped);
+        let then = widget.then.unwrap();
+        assert_eq!(then.minute_of_day, 8 * 60);
+        assert_eq!(then.day, RingDay::Tomorrow);
+    }
+
+    #[test]
+    fn a_skipped_next_ring_shows_as_skipped_and_the_one_after_is_the_next_real_ring() {
+        let hour = 60.0 * MINUTE;
+        let seven = on_phone("seven", 7 * 60, Some(DAY + 7.0 * hour), Some(7.0 * hour));
+        let widget = alarms_widget(&[seven], 0.0, &TimeZone::UTC);
+        let next = widget.next.unwrap();
+        assert!(next.skipped);
+        assert_eq!(next.ring_ms, 7.0 * hour);
+        assert_eq!(widget.then.unwrap().day, RingDay::Tomorrow);
+    }
+
+    #[test]
+    fn alarms_that_dont_ring_here_stay_off_the_widget() {
+        let mut theirs = on_phone("theirs", 7 * 60, Some(1.0), None);
+        theirs.ring_here = false;
+        assert_eq!(
+            alarms_widget(&[theirs], 0.0, &TimeZone::UTC),
+            AlarmsWidget {
+                next: None,
+                then: None
+            }
+        );
+    }
+
+    #[test]
+    fn a_ring_three_days_away_is_named_by_its_weekday() {
+        assert_eq!(
+            ring_day(3.0 * DAY, 0.0, &TimeZone::UTC),
+            RingDay::On {
+                weekday: Weekday::Sunday
+            }
         );
     }
 }

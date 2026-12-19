@@ -36,12 +36,13 @@ Android only. Timers and alarms. No stopwatch, no Wear OS.
 - Bundled sounds (chime, bell, beeps) are generated from formulas by `android/sounds/make-sounds.sh`, so they carry no third-party rights.
 - Deleting a set keeps its timers, in no set.
 
-## 4. Widget
+## 4. Widgets
 
-- Grid of pinned timers, one tap to start.
-- Quick-start row of common durations, learned from history.
-- Running timers show countdown, stop, and +1 min.
-- Fallback when nothing is pinned: most recently used saved timers.
+Two home screen widgets in the app's kitchen-dial look (dark card, amber accent, square-ish corners, big monospace numbers, each set in its colour), not the wallpaper's colours. Fixed layouts, no scrolling lists. What each shows is decided in the core (`core/src/widget.rs`) and read fresh every time it is drawn; every change redraws both, and a widget button waits until the widgets have redrawn before it lets the app sleep, so a tap always shows.
+
+- **Timers widget** (4×1, down to 2×1). Idle: a row of one-tap keys, the pinned timers (or, with none pinned, the most recently used) and then quick-start durations learned from history, each with its number big and its name (or "min") small under it. While one timer runs: its set's colour, its name, a big amber countdown, +1 and Stop. Two or more: just their countdowns side by side in their sets' colours; a tap opens Now. A timer ringing: a solid amber "TIME'S UP" with +1 and Dismiss. At 2×1: two keys, or one countdown.
+- **Alarms widget** (4×2, down to 2×2). The next alarm to ring on this phone, its time huge, with "Tomorrow · Sun–Thu · in 9 h" under it; "Skip once" and "+ Alarm" (which opens the app to make one); and "then 8:00 Sat" for the ring after. A skipped next ring shows greyed, "Skipped Sun · rings next Mon", with "Undo skip". Days in a row read as a run, wrapping round the week ("Sun–Thu"). It also redraws every half hour, so "in 9 h" and "Tomorrow" stay true.
+- The first widget's place on the home screen becomes the timers widget.
 - Up to 6 saved timers show. Quick-start durations are the 4 run most often in the last 30 days (more recent first among equals), topped up with 1, 3, 5 and 10 minutes, shortest first. Pinning is a switch in the timer's editor, and is part of the timer (it syncs).
 
 ## 5. Run history

@@ -172,6 +172,9 @@ fun days(weekdays: List<Weekday>): String = when (weekdays.size) {
     else -> weekdays.joinToString(stringResource(R.string.list_separator)) { dayName(it) }
 }
 
+/** A weekday's short name in the phone's language: "Mon". */
+fun shortDayName(day: Weekday): String = dayName(day)
+
 private fun dayName(day: Weekday): String =
     DayOfWeek.of(day.ordinal + 1).getDisplayName(TextStyle.SHORT, Locale.getDefault())
 

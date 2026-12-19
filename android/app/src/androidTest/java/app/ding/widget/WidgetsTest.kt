@@ -1,0 +1,87 @@
+package app.ding.widget
+
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.glance.appwidget.testing.unit.runGlanceAppWidgetUnitTest
+import androidx.glance.testing.unit.hasText
+import androidx.glance.testing.unit.hasTextEqualTo
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import app.ding.R
+import app.ding.core.Weekday
+import app.ding.ui.TestPhone
+import app.ding.ui.formatTimeOfDay
+import org.junit.After
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * The two widgets' content as the home screen draws it, read from a phone's books the way the
+ * widgets read them: fresh each time, so what a tap changed is what the next drawing shows.
+ */
+@RunWith(AndroidJUnit4::class)
+class WidgetsTest {
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val phone = TestPhone(context)
+
+    @After
+    fun callOffEverything() = phone.callOffEverything()
+
+    private fun timersNow() = phone.running.widget(phone.timers.timers())
+
+    @Test
+    fun with_nothing_running_the_timers_widget_shows_one_tap_keys() = runGlanceAppWidgetUnitTest {
+        setContext(context)
+        setAppWidgetSize(DpSize(300.dp, 60.dp))
+        phone.timers.addTimer("Eggs", 420u, null, phone.now())
+        val shown = timersNow()
+        provideComposable { TimersContent(shown) }
+
+        onNode(hasText("Eggs")).assertExists()
+        onNode(hasTextEqualTo("7")).assertExists()
+    }
+
+    @Test
+    fun after_a_timer_starts_the_timers_widget_shows_its_countdown_with_stop() = runGlanceAppWidgetUnitTest {
+        setContext(context)
+        setAppWidgetSize(DpSize(300.dp, 60.dp))
+        val eggs = phone.timers.addTimer("Eggs", 420u, null, phone.now())
+        // What the widget's Eggs key does.
+        phone.running.start(eggs)
+        val shown = timersNow()
+        provideComposable { TimersContent(shown) }
+
+        onNode(hasText(context.getString(R.string.stop_timer))).assertExists()
+        onNode(hasText(context.getString(R.string.plus_one))).assertExists()
+    }
+
+    private val seven = (7 * 60).toUShort()
+
+    @Test
+    fun the_alarms_widget_shows_the_next_alarm_with_skip_once() = runGlanceAppWidgetUnitTest {
+        setContext(context)
+        setAppWidgetSize(DpSize(300.dp, 140.dp))
+        phone.alarms.add(null, seven, Weekday.entries, null, null)
+        val shown = phone.alarms.widget()
+        val now = phone.now()
+        provideComposable { AlarmsContent(shown, now) }
+
+        onNode(hasText(formatTimeOfDay(seven))).assertExists()
+        onNode(hasText(context.getString(R.string.skip_once))).assertExists()
+    }
+
+    @Test
+    fun after_skip_once_the_alarms_widget_offers_undo_skip() = runGlanceAppWidgetUnitTest {
+        setContext(context)
+        setAppWidgetSize(DpSize(300.dp, 140.dp))
+        phone.alarms.add(null, seven, Weekday.entries, null, null)
+        // What the widget's Skip once does.
+        phone.alarms.skipOnce(phone.alarms.alarms().single().alarm.id)
+        val shown = phone.alarms.widget()
+        val now = phone.now()
+        provideComposable { AlarmsContent(shown, now) }
+
+        onNode(hasText(context.getString(R.string.undo_skip))).assertExists()
+        onNode(hasText(context.getString(R.string.skipped, ""))).assertExists()
+    }
+}

@@ -6,7 +6,7 @@ import app.ding.core.RingingAlarm
 import app.ding.core.RunBook
 import app.ding.core.RunningTimer
 import app.ding.core.UpcomingAlarm
-import app.ding.widget.DingWidget
+import app.ding.widget.DingWidgets
 import java.util.TimeZone
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
@@ -53,7 +53,7 @@ class Rings(private val context: Context, private val runs: RunBook, private val
         RingService.refresh(context, anyGoing = !going(now).isEmpty)
         changes.update { it + 1 }
         UpcomingAlarmNotice.refresh(context, alarms.upcoming(now, phoneTimeZone()), now)
-        DingWidget.update(context)
+        DingWidgets.update(context)
     }
 
     /** The next alarm to ring here, with when its "Upcoming alarm" notification is due. */

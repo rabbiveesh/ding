@@ -62,6 +62,25 @@
     <string name="open">Open</string>
     <string name="pin_to_widget">Show on the home screen widget</string>
     <string name="widget_description">Start timers with one tap, and see the ones running.</string>
+    <string name="alarms_widget_description">Your next alarm, with Skip once and + Alarm.</string>
+    <string name="plus_one">+1</string>
+    <string name="plus">+</string>
+    <string name="times_up_shout">TIME\'S UP</string>
+    <string name="no_alarms">No alarms</string>
+    <string name="then_ring">then %1$s %2$s</string>
+    <string name="list_separator_dot">" · "</string>
+    <string name="in_time">in %1$s</string>
+    <string name="today">Today</string>
+    <string name="tomorrow">Tomorrow</string>
+    <string name="day_run">%1$s–%2$s</string>
+    <plurals name="minutes_rough">
+        <item quantity="one">%d min</item>
+        <item quantity="other">%d min</item>
+    </plurals>
+    <plurals name="hours_rough">
+        <item quantity="one">%d h</item>
+        <item quantity="other">%d h</item>
+    </plurals>
     <string name="widget_cant_open">Open Ding to see what went wrong.</string>
     <string name="length_and_times_run">%1$s · %2$s</string>
     <string name="allow_notifications_why">Allow notifications so you can see running timers and hear them ring.</string>

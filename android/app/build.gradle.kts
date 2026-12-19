@@ -166,6 +166,8 @@ dependencies {
     androidTestImplementation(libs.junit)
     androidTestImplementation(libs.androidx.test.junit)
     androidTestImplementation(libs.androidx.test.runner)
+    // The widgets' content, drawn as the home screen would draw it.
+    androidTestImplementation(libs.androidx.glance.appwidget.testing)
     // Compose UI tests of the screens; the manifest gives them an empty activity to draw in.
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)

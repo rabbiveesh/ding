@@ -22,6 +22,7 @@ use crate::set_book::SetBook;
 use crate::sharing::{hidden_placed, made_by};
 use crate::store::ChangeStore;
 use crate::stored::{ALARMS, ALARMS_HERE};
+use crate::widget::{alarms_widget, AlarmsWidget};
 
 /// An alarm with what it means on this phone.
 #[derive(uniffi::Record, Clone, Debug, PartialEq)]
@@ -236,6 +237,12 @@ impl AlarmBook {
                 ring_ms,
                 notify_at_ms: ring_ms - self.rules.upcoming_ms,
             })
+    }
+
+    /// What the alarms widget shows at `now_ms`: the next alarm to ring here and the one after.
+    pub fn alarms_widget(&self, now_ms: f64, time_zone: String) -> AlarmsWidget {
+        let tz = zone(&time_zone);
+        alarms_widget(&self.alarms(now_ms, time_zone), now_ms, &tz)
     }
 
     /// Switches ringing for an alarm on this phone on or off. Only this phone is affected.

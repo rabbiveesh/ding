@@ -3,6 +3,7 @@ package app.ding.running
 import app.ding.core.Alarm
 import app.ding.core.AlarmBook
 import app.ding.core.AlarmOnPhone
+import app.ding.core.AlarmsWidget
 import app.ding.core.Sound
 import app.ding.core.Weekday
 
@@ -27,6 +28,9 @@ class PhoneAlarms(private val book: AlarmBook, private val rings: Rings) {
 
     /** The alarm rings at its next time after all. */
     fun undoSkip(id: String) = changing { book.undoSkip(id, now()) }
+
+    /** What the alarms widget shows now. */
+    fun widget(): AlarmsWidget = book.alarmsWidget(now(), phoneTimeZone())
 
     fun clashes() = book.clashes()
 

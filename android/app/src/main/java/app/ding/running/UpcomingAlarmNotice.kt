@@ -8,6 +8,7 @@ import android.content.Intent
 import androidx.core.app.NotificationManagerCompat
 import app.ding.core.UpcomingAlarm
 import app.ding.rings
+import app.ding.widget.DingWidgets.untilWidgetsRedrawn
 
 /**
  * The "Upcoming alarm" notification, a while before the next alarm rings, with "Skip once"
@@ -67,5 +68,6 @@ class UpcomingAlarmReceiver : BroadcastReceiver() {
         val upcoming = rings.upcoming() ?: return
         if (upcoming.notifyAtMs <= now) UpcomingAlarmNotice.show(context, upcoming)
         rings.refresh()
+        untilWidgetsRedrawn()
     }
 }

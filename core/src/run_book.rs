@@ -12,7 +12,7 @@ use crate::runs::{
 use crate::store::ChangeStore;
 use crate::stored::RUNS;
 use crate::timers::Timer;
-use crate::widget::{quick_starts, widget_timers, Widget, WidgetRules};
+use crate::widget::{quick_starts, timers_widget, TimersWidget, WidgetRules};
 
 /// This device's run history, and the timers going now.
 #[derive(uniffi::Object)]
@@ -162,17 +162,21 @@ impl RunBook {
         })
     }
 
-    /// What the home screen widget shows at `now_ms`, given the saved timers.
-    pub fn widget(&self, saved: Vec<Timer>, now_ms: f64) -> Widget {
-        let rules = WidgetRules::default();
-        let history = self.history();
-        let (timers, pinned) = widget_timers(&saved, &history, &rules);
-        Widget {
-            timers,
-            pinned,
-            quick_starts_secs: quick_starts(&history, &rules, now_ms),
-            running: self.running(now_ms),
-        }
+    /// The durations to offer as one tap at `now_ms`: those run most often lately, in seconds,
+    /// shortest first, topped up with common ones.
+    pub fn quick_starts(&self, now_ms: f64) -> Vec<u32> {
+        quick_starts(&self.history(), &WidgetRules::default(), now_ms)
+    }
+
+    /// What the timers widget shows at `now_ms`, given the saved timers.
+    pub fn timers_widget(&self, saved: Vec<Timer>, now_ms: f64) -> TimersWidget {
+        timers_widget(
+            &saved,
+            &self.history(),
+            self.running(now_ms),
+            &WidgetRules::default(),
+            now_ms,
+        )
     }
 
     /// Every run, newest first.

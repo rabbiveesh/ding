@@ -8,6 +8,7 @@ import androidx.core.net.toUri
 import app.ding.core.DingException
 import app.ding.phoneAlarms
 import app.ding.ui.userMessage
+import app.ding.widget.DingWidgets.untilWidgetsRedrawn
 
 /** The buttons on an alarm's notifications: a ringing one's, and the upcoming one's "Skip once". */
 class AlarmActionReceiver : BroadcastReceiver() {
@@ -23,6 +24,7 @@ class AlarmActionReceiver : BroadcastReceiver() {
         } catch (e: DingException) {
             Toast.makeText(context, e.userMessage, Toast.LENGTH_LONG).show()
         }
+        untilWidgetsRedrawn()
     }
 
     companion object {
