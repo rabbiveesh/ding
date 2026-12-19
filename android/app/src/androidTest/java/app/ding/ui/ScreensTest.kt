@@ -15,6 +15,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import app.ding.R
 import app.ding.core.Sound
 import app.ding.core.Vibration
+import app.ding.core.Weekday
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -63,6 +64,26 @@ class ScreensTest {
 
         compose.onNodeWithText("Rise").assertIsDisplayed()
         compose.onNodeWithText(formatTimeOfDay(SEVEN_AM)).assertIsDisplayed()
+    }
+
+    @Test
+    fun skip_once_on_an_alarms_row_skips_its_next_ring_and_tapping_again_undoes_it() {
+        val mornings = phone.sets.addSet("Mornings", Sound.PhoneAlarm, Vibration.STANDARD, phone.now())
+        phone.alarms.add("Wake", SEVEN_AM, Weekday.entries, mornings.id, null)
+        showSets() // The only set is open when the tab opens.
+        val next = phone.alarms.alarms().single().nextRingMs
+
+        compose.onNodeWithContentDescription(context.getString(R.string.skip_once)).performClick()
+
+        val skipped = phone.alarms.alarms().single()
+        assertEquals(next, skipped.skippedRingMs)
+        compose.onNodeWithText(context.getString(R.string.skipped, ""), substring = true).assertIsDisplayed()
+
+        compose.onNodeWithContentDescription(context.getString(R.string.undo_skip)).performClick()
+
+        val unskipped = phone.alarms.alarms().single()
+        assertEquals(null, unskipped.skippedRingMs)
+        assertEquals(next, unskipped.nextRingMs)
     }
 
     @Test
