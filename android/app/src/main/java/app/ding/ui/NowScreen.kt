@@ -1,6 +1,5 @@
 package app.ding.ui
 
-import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
@@ -130,6 +129,7 @@ fun NowScreen(viewModel: TimersViewModel, alarms: AlarmsViewModel, onOpenSync: (
                     onUndo = alarms::undoJustSet,
                     onRepeat = alarms::repeatJustSet,
                     onKeepIn = alarms::keepJustSetIn,
+                    onName = alarms::nameJustSet,
                     onClose = alarms::closeJustSet
                 )
             }
@@ -161,8 +161,8 @@ fun NowScreen(viewModel: TimersViewModel, alarms: AlarmsViewModel, onOpenSync: (
                 viewModel.startOneOff(name, minutes)
                 padTapped = false
             },
-            onSetAlarm = {
-                alarms.setFromPad(it)
+            onSetAlarm = { time, name ->
+                alarms.setFromPad(time, name)
                 padTapped = false
             }
         )
@@ -359,13 +359,13 @@ private fun NumberPad(
     onOpen: () -> Unit,
     onClose: (() -> Unit)?,
     onStart: (name: String, minutes: UInt) -> Unit,
-    onSetAlarm: (AlarmTime) -> Unit
+    onSetAlarm: (AlarmTime, name: String) -> Unit
 ) {
     var digits by rememberSaveable { mutableStateOf("") }
     val context = LocalContext.current
     val maxDigits = if (alarmMode) alarmTimeDigits().toInt() else MAX_DIGITS
     val alarmTimes = if (alarmMode && digits.isNotEmpty()) {
-        alarmTimes(digits, System.currentTimeMillis().toDouble(), phoneTimeZone(), DateFormat.is24HourFormat(context))
+        alarmTimes(digits, System.currentTimeMillis().toDouble(), phoneTimeZone())
     } else {
         emptyList()
     }
@@ -407,13 +407,13 @@ private fun NumberPad(
             focused = open,
             onClick = onOpen
         ) {
-            if (open && !naming && !alarmMode) {
+            if (open && !naming) {
                 TextButton(onClick = { naming = true }) { Text(stringResource(R.string.add_name)) }
             }
         }
         AnimatedVisibility(open) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (naming && !alarmMode) {
+                if (naming) {
                     OutlinedTextField(
                         value = name,
                         onValueChange = { name = it },
@@ -457,8 +457,10 @@ private fun NumberPad(
                 }
                 if (alarmMode) {
                     AlarmTimeButtons(alarmTimes) { time ->
-                        onSetAlarm(time)
+                        onSetAlarm(time, name.trim())
                         digits = ""
+                        name = ""
+                        naming = false
                     }
                 } else {
                     Button(

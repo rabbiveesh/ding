@@ -141,10 +141,13 @@ class AlarmsViewModel(
     val justSet: StateFlow<AlarmOnPhone?> = combine(_justSet, _list) { id, list -> list.find { it.alarm.id == id } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    /** Sets a one-time alarm, in no set, at a time picked on the pad. */
-    fun setFromPad(time: AlarmTime) = edit {
-        _justSet.value = alarms.add(null, time.minuteOfDay, emptyList(), null, null).id
+    /** Sets a one-time alarm, in no set, at a time picked on the pad, named [name] if not blank. */
+    fun setFromPad(time: AlarmTime, name: String) = edit {
+        _justSet.value = alarms.add(name.ifBlank { null }, time.minuteOfDay, emptyList(), null, null).id
     }
+
+    /** Names the alarm just set (a blank name: none). */
+    fun nameJustSet(name: String) = changeJustSet { it.copy(name = name.trim().ifBlank { null }) }
 
     /** Takes back the alarm just set. */
     fun undoJustSet() {

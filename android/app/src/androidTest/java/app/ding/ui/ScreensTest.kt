@@ -1,13 +1,18 @@
 package app.ding.ui
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -62,8 +67,8 @@ class ScreensTest {
 
         val halfSeven = (7 * 60 + 30).toUShort()
         val halfSevenPm = (19 * 60 + 30).toUShort()
-        compose.onNodeWithText(formatTimeOfDay(halfSeven)).assertIsDisplayed()
-        compose.onNodeWithText(formatTimeOfDay(halfSevenPm)).performClick()
+        compose.onNodeWithText(formatTimeOfDay(context, halfSeven)).assertIsDisplayed()
+        compose.onNodeWithText(formatTimeOfDay(context, halfSevenPm)).performClick()
 
         val set = phone.alarms.alarms().single().alarm
         assertEquals(halfSevenPm, set.minuteOfDay)
@@ -75,6 +80,31 @@ class ScreensTest {
 
         compose.onNodeWithText(context.getString(R.string.undo)).performClick()
         assertEquals(emptyList<Any>(), phone.alarms.alarms())
+    }
+
+    @Test
+    fun an_alarm_can_be_named_on_the_pad_before_it_is_set_and_renamed_on_its_card() {
+        val timers = phone.timersModel()
+        val alarms = phone.alarmsModel()
+        compose.setContent { DingTheme { NowScreen(timers, alarms, onOpenSync = {}) } }
+
+        compose.onNodeWithText(context.getString(R.string.mode_alarm)).performClick()
+        compose.onNodeWithText(context.getString(R.string.add_name)).performClick()
+        compose.onNodeWithText(context.getString(R.string.timer_name_optional)).performTextReplacement("Gym")
+        // The keyboard is up for the name: tap the keys as TalkBack would, not through the keyboard.
+        val tap = { text: String ->
+            compose.onNodeWithText(text).performSemanticsAction(SemanticsActions.OnClick)
+            Unit
+        }
+        listOf("6", "3", "0").forEach(tap)
+        tap(formatTimeOfDay(context, (6 * 60 + 30).toUShort()))
+
+        assertEquals("Gym", phone.alarms.alarms().single().alarm.name)
+
+        compose.onNodeWithText(context.getString(R.string.rename)).performClick()
+        compose.onNode(hasSetTextAction() and hasText("Gym")).performTextReplacement("Swim")
+        compose.onNodeWithText(context.getString(R.string.done)).performClick()
+        assertEquals("Swim", phone.alarms.alarms().single().alarm.name)
     }
 
     @Test
@@ -90,7 +120,7 @@ class ScreensTest {
         compose.onNodeWithText("Bread", substring = true).performClick()
 
         compose.onNodeWithText("Rise").assertIsDisplayed()
-        compose.onNodeWithText(formatTimeOfDay(SEVEN_AM)).assertIsDisplayed()
+        compose.onNodeWithText(formatTimeOfDay(context, SEVEN_AM)).assertIsDisplayed()
     }
 
     @Test

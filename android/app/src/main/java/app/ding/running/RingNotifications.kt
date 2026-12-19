@@ -89,7 +89,7 @@ object RingNotifications {
 
     /** An alarm ringing: full screen over the lock screen, until dismissed or snoozed. */
     fun alarmRinging(context: Context, alarm: RingingAlarm): Notification = ringingBuilder(context)
-        .setContentTitle(alarmTitle(alarm.name, alarm.minuteOfDay))
+        .setContentTitle(alarmTitle(context, alarm.name, alarm.minuteOfDay))
         .setContentText(context.getString(R.string.alarm_ringing))
         .addAction(
             0,
@@ -105,7 +105,7 @@ object RingNotifications {
         val builder = NotificationCompat.Builder(context, UPCOMING)
             .setSmallIcon(R.drawable.ic_timer)
             .setContentTitle(context.getString(R.string.upcoming_alarm))
-            .setContentText(alarmTitle(alarm.name, alarm.minuteOfDay))
+            .setContentText(alarmTitle(context, alarm.name, alarm.minuteOfDay))
             .setWhen(upcoming.ringMs.toLong())
             .setShowWhen(true)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)

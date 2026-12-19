@@ -78,6 +78,8 @@
     <string name="type_a_time">Type a time</string>
     <string name="type_time">Type a time of day</string>
     <string name="alarm_set">Alarm set</string>
+    <string name="name_it">Name it</string>
+    <string name="rename">Rename</string>
     <string name="undo">Undo</string>
     <string name="repeat_it">Repeat it?</string>
     <string name="keep_in_a_set">Keep it in a set?</string>

@@ -105,23 +105,18 @@ pub fn alarm_time_digits() -> u32 {
 }
 
 /// The times of day typed `digits` can mean, sooner first. One or two digits are an hour ("7"),
-/// three or four are hours and minutes ("730", "1930"). On a 12-hour phone an hour from 1 to 12
-/// means either half of the day, so there are two; an hour that can only be one (0, 13 to 23)
-/// gives one. On a 24-hour phone the digits are the time as typed. Nothing if they can't be a
-/// time.
+/// three or four are hours and minutes ("730", "1930"). An hour from 1 to 12 means either half
+/// of the day, so there are two, on any phone: someone typing 7:30 can mean the evening even
+/// where clocks read 19:30. An hour that can only be one (0, 13 to 23) gives one. Nothing if
+/// the digits can't be a time.
 #[uniffi::export]
-pub fn alarm_times(
-    digits: String,
-    now_ms: f64,
-    time_zone: String,
-    twenty_four_hour: bool,
-) -> Vec<AlarmTime> {
+pub fn alarm_times(digits: String, now_ms: f64, time_zone: String) -> Vec<AlarmTime> {
     let tz = TimeZone::get(&time_zone).unwrap_or_else(|_| TimeZone::system());
     let Some((hour, minute)) = typed_time(&digits) else {
         return Vec::new();
     };
     let hours: Vec<u16> = match hour {
-        1..=12 if !twenty_four_hour => vec![hour % 12, hour % 12 + 12],
+        1..=12 => vec![hour % 12, hour % 12 + 12],
         _ => vec![hour],
     };
     let mut times: Vec<AlarmTime> = hours
@@ -184,8 +179,8 @@ mod tests {
             .as_millisecond() as f64
     }
 
-    fn times(digits: &str, now: f64, h24: bool) -> Vec<(u16, RingDay)> {
-        alarm_times(digits.to_string(), now, LONDON.to_string(), h24)
+    fn times(digits: &str, now: f64) -> Vec<(u16, RingDay)> {
+        alarm_times(digits.to_string(), now, LONDON.to_string())
             .into_iter()
             .map(|t| (t.minute_of_day, t.day))
             .collect()
@@ -194,7 +189,7 @@ mod tests {
     #[test]
     fn seven_three_oh_typed_at_three_in_the_afternoon_is_tonight_first_then_tomorrow_morning() {
         assert_eq!(
-            times("730", at(15, 0), false),
+            times("730", at(15, 0)),
             vec![
                 (19 * 60 + 30, RingDay::Tonight),
                 (7 * 60 + 30, RingDay::Tomorrow)
@@ -205,7 +200,7 @@ mod tests {
     #[test]
     fn typed_early_in_the_morning_the_sooner_is_this_morning() {
         assert_eq!(
-            times("7", at(5, 0), false),
+            times("7", at(5, 0)),
             vec![(7 * 60, RingDay::ThisMorning), (19 * 60, RingDay::Tonight)]
         );
     }
@@ -213,34 +208,38 @@ mod tests {
     #[test]
     fn a_time_only_one_half_of_the_day_has_gives_one_choice() {
         assert_eq!(
-            times("1930", at(9, 0), false),
+            times("1930", at(9, 0)),
             vec![(19 * 60 + 30, RingDay::Tonight)]
         );
-        assert_eq!(times("030", at(9, 0), false), vec![(30, RingDay::Tomorrow)]);
+        assert_eq!(times("030", at(9, 0)), vec![(30, RingDay::Tomorrow)]);
     }
 
     #[test]
-    fn on_a_24_hour_phone_the_digits_are_the_time_as_typed() {
+    fn seven_thirty_is_either_half_of_the_day_whatever_the_phones_clock_reads() {
+        // A phone set to 24-hour time only writes the times differently (19:30, 07:30).
         assert_eq!(
-            times("730", at(15, 0), true),
-            vec![(7 * 60 + 30, RingDay::Tomorrow)]
+            times("0730", at(15, 0)),
+            vec![
+                (19 * 60 + 30, RingDay::Tonight),
+                (7 * 60 + 30, RingDay::Tomorrow)
+            ]
         );
     }
 
     #[test]
     fn twelve_means_noon_or_midnight() {
         assert_eq!(
-            times("12", at(9, 0), false),
+            times("12", at(9, 0)),
             vec![(12 * 60, RingDay::Today), (0, RingDay::Tomorrow)]
         );
     }
 
     #[test]
     fn digits_that_cant_be_a_time_give_none() {
-        assert!(times("75", at(9, 0), false).is_empty());
-        assert!(times("1275", at(9, 0), false).is_empty());
-        assert!(times("2400", at(9, 0), false).is_empty());
-        assert!(times("", at(9, 0), false).is_empty());
+        assert!(times("75", at(9, 0)).is_empty());
+        assert!(times("1275", at(9, 0)).is_empty());
+        assert!(times("2400", at(9, 0)).is_empty());
+        assert!(times("", at(9, 0)).is_empty());
     }
 
     #[test]

@@ -260,7 +260,7 @@ fun SetsScreen(
                 items(alarmsDeleted, key = { "deleted-alarm/${it.id}" }) { alarm ->
                     Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                         DeletedWhileEdited(
-                            alarmTitle(alarm.name, alarm.minuteOfDay),
+                            alarmTitle(LocalContext.current, alarm.name, alarm.minuteOfDay),
                             { alarmsModel.keepDeleted(alarm) },
                             { alarmsModel.restore(alarm) }
                         )
