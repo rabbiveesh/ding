@@ -31,6 +31,7 @@ import app.ding.R
 import app.ding.core.Alarm
 import app.ding.core.AlarmClash
 import app.ding.core.AlarmOnPhone
+import app.ding.core.AlarmTime
 import app.ding.core.AlarmVersion
 import app.ding.core.DingException
 import app.ding.core.Kind
@@ -46,8 +47,11 @@ import java.time.format.TextStyle
 import java.util.Locale
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /** The alarms' state, shown inside their sets. */
@@ -129,6 +133,40 @@ class AlarmsViewModel(
     /** Skips the alarm's next ring, or undoes that if it is skipped. */
     fun toggleSkip(onPhone: AlarmOnPhone) = edit {
         if (onPhone.skippedRingMs != null) alarms.undoSkip(onPhone.alarm.id) else alarms.skipOnce(onPhone.alarm.id)
+    }
+
+    private val _justSet = MutableStateFlow<String?>(null)
+
+    /** The alarm just set from the pad, for its "Alarm set" card (while it still exists). */
+    val justSet: StateFlow<AlarmOnPhone?> = combine(_justSet, _list) { id, list -> list.find { it.alarm.id == id } }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** Sets a one-time alarm, in no set, at a time picked on the pad. */
+    fun setFromPad(time: AlarmTime) = edit {
+        _justSet.value = alarms.add(null, time.minuteOfDay, emptyList(), null, null).id
+    }
+
+    /** Takes back the alarm just set. */
+    fun undoJustSet() {
+        val id = _justSet.value ?: return
+        _justSet.value = null
+        edit { alarms.delete(id) }
+    }
+
+    /** Makes the alarm just set repeat on [weekdays] (none: once). */
+    fun repeatJustSet(weekdays: List<Weekday>) = changeJustSet { it.copy(weekdays = weekdays) }
+
+    /** Puts the alarm just set in the set [setId] (none: in no set). */
+    fun keepJustSetIn(setId: String?) = changeJustSet { it.copy(setId = setId) }
+
+    /** Done with the "Alarm set" card. */
+    fun closeJustSet() {
+        _justSet.value = null
+    }
+
+    private fun changeJustSet(change: (Alarm) -> Alarm) {
+        val alarm = justSet.value?.alarm ?: return
+        edit { alarms.edit(change(alarm)) }
     }
 
     private fun edit(block: () -> Unit) {

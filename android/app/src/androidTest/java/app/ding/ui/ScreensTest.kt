@@ -41,13 +41,40 @@ class ScreensTest {
     @Test
     fun typing_a_number_and_pressing_start_starts_a_timer_that_long() {
         val timers = phone.timersModel()
-        compose.setContent { DingTheme { NowScreen(timers, onOpenSync = {}) } }
+        val alarms = phone.alarmsModel()
+        compose.setContent { DingTheme { NowScreen(timers, alarms, onOpenSync = {}) } }
 
         compose.onNodeWithText("4").performClick()
         compose.onNodeWithText(context.resources.getQuantityString(R.plurals.start_minutes, 4, 4)).performClick()
 
         compose.onNodeWithText(context.getString(R.string.add_minute)).assertIsDisplayed()
         assertEquals(listOf(240u), phone.running.running().map { it.durationSecs })
+    }
+
+    @Test
+    fun in_alarm_mode_seven_three_oh_offers_both_halves_of_the_day_and_sets_the_one_tapped() {
+        val timers = phone.timersModel()
+        val alarms = phone.alarmsModel()
+        compose.setContent { DingTheme { NowScreen(timers, alarms, onOpenSync = {}) } }
+
+        compose.onNodeWithText(context.getString(R.string.mode_alarm)).performClick()
+        listOf("7", "3", "0").forEach { compose.onNodeWithText(it).performClick() }
+
+        val halfSeven = (7 * 60 + 30).toUShort()
+        val halfSevenPm = (19 * 60 + 30).toUShort()
+        compose.onNodeWithText(formatTimeOfDay(halfSeven)).assertIsDisplayed()
+        compose.onNodeWithText(formatTimeOfDay(halfSevenPm)).performClick()
+
+        val set = phone.alarms.alarms().single().alarm
+        assertEquals(halfSevenPm, set.minuteOfDay)
+        assertEquals(emptyList<Weekday>(), set.weekdays)
+        compose.onNodeWithText(context.getString(R.string.alarm_set).uppercase()).assertIsDisplayed()
+
+        compose.onNodeWithText(context.getString(R.string.every_day)).performClick()
+        assertEquals(Weekday.entries.toList(), phone.alarms.alarms().single().alarm.weekdays)
+
+        compose.onNodeWithText(context.getString(R.string.undo)).performClick()
+        assertEquals(emptyList<Any>(), phone.alarms.alarms())
     }
 
     @Test

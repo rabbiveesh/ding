@@ -21,6 +21,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import app.ding.R
 import app.ding.core.Sound
 import app.ding.core.Vibration
+import app.ding.core.alarmTimes
+import app.ding.running.phoneTimeZone
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -48,8 +50,29 @@ class NothingCutOffTest {
     fun the_now_tab_with_a_timer_running_and_the_number_pad_open() {
         phone.running.startOneOff(LONG_NAME, 25u * 60u)
         val timers = phone.timersModel()
-        show { NowScreen(timers, onOpenSync = {}) }
+        val alarms = phone.alarmsModel()
+        show { NowScreen(timers, alarms, onOpenSync = {}) }
         compose.onNodeWithText(context.getString(R.string.minutes_short)).performClick()
+        assertNothingCutOff()
+    }
+
+    @Test
+    fun the_now_tab_in_alarm_mode_with_both_halves_of_the_day_offered() {
+        val timers = phone.timersModel()
+        val alarms = phone.alarmsModel()
+        show { NowScreen(timers, alarms, onOpenSync = {}) }
+        compose.onNodeWithText(context.getString(R.string.mode_alarm)).performClick()
+        listOf("7", "3", "0").forEach { compose.onNodeWithText(it).performClick() }
+        assertNothingCutOff()
+    }
+
+    @Test
+    fun the_now_tab_with_the_alarm_set_card() {
+        phone.sets.addSet(LONG_NAME, Sound.PhoneAlarm, Vibration.STANDARD, phone.now())
+        val timers = phone.timersModel()
+        val alarms = phone.alarmsModel()
+        alarms.setFromPad(alarmTimes("730", phone.now(), phoneTimeZone(), false).first())
+        show { NowScreen(timers, alarms, onOpenSync = {}) }
         assertNothingCutOff()
     }
 
@@ -57,7 +80,8 @@ class NothingCutOffTest {
     fun the_now_tab_with_the_number_pad_folded() {
         phone.running.startOneOff(LONG_NAME, 90u * 60u)
         val timers = phone.timersModel()
-        show { NowScreen(timers, onOpenSync = {}) }
+        val alarms = phone.alarmsModel()
+        show { NowScreen(timers, alarms, onOpenSync = {}) }
         assertNothingCutOff()
     }
 

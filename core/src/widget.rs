@@ -6,9 +6,9 @@
 use std::collections::BTreeMap;
 
 use jiff::tz::TimeZone;
-use jiff::Timestamp;
 
 use crate::alarm_book::AlarmOnPhone;
+use crate::alarm_times::{ring_day, RingDay};
 use crate::runs::{Run, RunningTimer, Weekday};
 use crate::timers::Timer;
 
@@ -117,17 +117,6 @@ pub fn timers_widget(
     TimersWidget::Keys { keys }
 }
 
-/// Which day a ring is, as people say it.
-#[derive(uniffi::Enum, Clone, Copy, Debug, PartialEq)]
-pub enum RingDay {
-    Today,
-    Tomorrow,
-    /// Later this week (or the next): by its weekday.
-    On {
-        weekday: Weekday,
-    },
-}
-
 /// A run of weekdays in a row, as in "Sun–Thu".
 #[derive(uniffi::Record, Clone, Copy, Debug, PartialEq)]
 pub struct DayRun {
@@ -196,23 +185,6 @@ pub fn alarms_widget(alarms: &[AlarmOnPhone], now_ms: f64, tz: &TimeZone) -> Ala
             day: ring_day(ring_ms, now_ms, tz),
         });
     AlarmsWidget { next, then }
-}
-
-/// Which day `ring_ms` is, seen from `now_ms` in `tz`.
-pub fn ring_day(ring_ms: f64, now_ms: f64, tz: &TimeZone) -> RingDay {
-    let date = |ms: f64| {
-        Timestamp::from_millisecond(ms as i64)
-            .ok()
-            .map(|at| at.to_zoned_datetime(tz.clone()).date())
-    };
-    match (date(now_ms), date(ring_ms)) {
-        (Some(today), Some(day)) if day == today => RingDay::Today,
-        (Some(today), Some(day)) if today.tomorrow().ok() == Some(day) => RingDay::Tomorrow,
-        (_, Some(day)) => RingDay::On {
-            weekday: Weekday::from(day.weekday()),
-        },
-        _ => RingDay::Today,
-    }
 }
 
 /// Weekdays as runs of days in a row, wrapping round the week: Sunday to Thursday is one run.
@@ -540,7 +512,7 @@ mod tests {
         let widget = alarms_widget(&[eight, seven], 0.0, &TimeZone::UTC);
         let next = widget.next.unwrap();
         assert_eq!(next.alarm.alarm.id, "seven");
-        assert_eq!(next.day, RingDay::Today);
+        assert_eq!(next.day, RingDay::ThisMorning);
         assert!(!next.skipped);
         let then = widget.then.unwrap();
         assert_eq!(then.minute_of_day, 8 * 60);
@@ -567,16 +539,6 @@ mod tests {
             AlarmsWidget {
                 next: None,
                 then: None
-            }
-        );
-    }
-
-    #[test]
-    fn a_ring_three_days_away_is_named_by_its_weekday() {
-        assert_eq!(
-            ring_day(3.0 * DAY, 0.0, &TimeZone::UTC),
-            RingDay::On {
-                weekday: Weekday::Sunday
             }
         );
     }

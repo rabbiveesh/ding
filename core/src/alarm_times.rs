@@ -1,0 +1,259 @@
+//! Times of day for alarms as people type and say them: which day a ring falls on ("Tonight",
+//! "Tomorrow"), and the times a few typed digits can mean ("7", "730", "1930").
+
+use jiff::civil::Date;
+use jiff::tz::TimeZone;
+use jiff::Timestamp;
+
+use crate::alarms::{next_ring, Alarm};
+use crate::runs::Weekday;
+
+/// Which day a ring is, as people say it.
+#[derive(uniffi::Enum, Clone, Copy, Debug, PartialEq)]
+pub enum RingDay {
+    /// Today, before noon.
+    ThisMorning,
+    /// Today, from noon until the evening.
+    Today,
+    /// Today, in the evening (from 18:00).
+    Tonight,
+    Tomorrow,
+    /// Later this week (or the next): by its weekday.
+    On {
+        weekday: Weekday,
+    },
+}
+
+/// When the evening starts, for "Tonight": minutes after midnight.
+const EVENING: u16 = 18 * 60;
+/// Noon, which ends "This morning".
+const NOON: u16 = 12 * 60;
+
+fn local(ms: f64, tz: &TimeZone) -> Option<(Date, u16)> {
+    let at = Timestamp::from_millisecond(ms as i64)
+        .ok()?
+        .to_zoned_datetime(tz.clone());
+    Some((at.date(), at.hour() as u16 * 60 + at.minute() as u16))
+}
+
+/// Which day `ring_ms` is, seen from `now_ms` in `tz`.
+pub fn ring_day(ring_ms: f64, now_ms: f64, tz: &TimeZone) -> RingDay {
+    let (Some((today, _)), Some((day, minute))) = (local(now_ms, tz), local(ring_ms, tz)) else {
+        return RingDay::Today;
+    };
+    if day == today {
+        if minute < NOON {
+            RingDay::ThisMorning
+        } else if minute >= EVENING {
+            RingDay::Tonight
+        } else {
+            RingDay::Today
+        }
+    } else if today.tomorrow().ok() == Some(day) {
+        RingDay::Tomorrow
+    } else {
+        RingDay::On {
+            weekday: Weekday::from(day.weekday()),
+        }
+    }
+}
+
+/// Which day `ring_ms` is, seen from `now_ms` in the time zone named `time_zone`.
+#[uniffi::export]
+pub fn ring_day_in(ring_ms: f64, now_ms: f64, time_zone: String) -> RingDay {
+    let tz = TimeZone::get(&time_zone).unwrap_or_else(|_| TimeZone::system());
+    ring_day(ring_ms, now_ms, &tz)
+}
+
+/// A way to repeat an alarm offered after setting one ("Repeat it?").
+#[derive(uniffi::Enum, Clone, Copy, Debug, PartialEq)]
+pub enum Repeat {
+    Weekdays,
+    EveryDay,
+    /// Sunday to Thursday: the working week where the weekend is Friday and Saturday.
+    SunToThu,
+}
+
+/// The days each way of repeating rings on, Monday first.
+#[uniffi::export]
+pub fn repeat_days(repeat: Repeat) -> Vec<Weekday> {
+    use Weekday::*;
+    match repeat {
+        Repeat::Weekdays => vec![Monday, Tuesday, Wednesday, Thursday, Friday],
+        Repeat::EveryDay => Weekday::all(),
+        Repeat::SunToThu => vec![Monday, Tuesday, Wednesday, Thursday, Sunday],
+    }
+}
+
+/// One time of day a typed number can mean, for a one-time alarm set now.
+#[derive(uniffi::Record, Clone, Debug, PartialEq)]
+pub struct AlarmTime {
+    /// Minutes after local midnight.
+    pub minute_of_day: u16,
+    /// When it would ring: the first time of day after now.
+    pub ring_ms: f64,
+    pub day: RingDay,
+}
+
+/// The most digits a typed time takes ("1930").
+pub const TIME_DIGITS: usize = 4;
+
+/// The most digits a typed time takes, for the pad.
+#[uniffi::export]
+pub fn alarm_time_digits() -> u32 {
+    TIME_DIGITS as u32
+}
+
+/// The times of day typed `digits` can mean, sooner first. One or two digits are an hour ("7"),
+/// three or four are hours and minutes ("730", "1930"). On a 12-hour phone an hour from 1 to 12
+/// means either half of the day, so there are two; an hour that can only be one (0, 13 to 23)
+/// gives one. On a 24-hour phone the digits are the time as typed. Nothing if they can't be a
+/// time.
+#[uniffi::export]
+pub fn alarm_times(
+    digits: String,
+    now_ms: f64,
+    time_zone: String,
+    twenty_four_hour: bool,
+) -> Vec<AlarmTime> {
+    let tz = TimeZone::get(&time_zone).unwrap_or_else(|_| TimeZone::system());
+    let Some((hour, minute)) = typed_time(&digits) else {
+        return Vec::new();
+    };
+    let hours: Vec<u16> = match hour {
+        1..=12 if !twenty_four_hour => vec![hour % 12, hour % 12 + 12],
+        _ => vec![hour],
+    };
+    let mut times: Vec<AlarmTime> = hours
+        .into_iter()
+        .filter_map(|hour| {
+            let minute_of_day = hour * 60 + minute;
+            let once = Alarm {
+                id: String::new(),
+                name: None,
+                minute_of_day,
+                weekdays: Vec::new(),
+                set_id: None,
+                sound: None,
+                armed_at_ms: now_ms,
+                skipped_on: None,
+            };
+            let ring_ms = next_ring(&once, now_ms, now_ms, &tz)?;
+            Some(AlarmTime {
+                minute_of_day,
+                ring_ms,
+                day: ring_day(ring_ms, now_ms, &tz),
+            })
+        })
+        .collect();
+    times.sort_by(|a, b| a.ring_ms.total_cmp(&b.ring_ms));
+    times
+}
+
+/// The hour and minute typed digits stand for, if they can be a time of day.
+fn typed_time(digits: &str) -> Option<(u16, u16)> {
+    if digits.is_empty()
+        || digits.len() > TIME_DIGITS
+        || !digits.bytes().all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
+    let number: u16 = digits.parse().ok()?;
+    let (hour, minute) = if digits.len() <= 2 {
+        (number, 0)
+    } else {
+        (number / 100, number % 100)
+    };
+    (hour < 24 && minute < 60).then_some((hour, minute))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use jiff::civil::date;
+
+    const LONDON: &str = "Europe/London";
+
+    fn at(h: i8, mi: i8) -> f64 {
+        // Thursday 10 December 2026.
+        date(2026, 12, 10)
+            .at(h, mi, 0, 0)
+            .to_zoned_datetime(TimeZone::get(LONDON).unwrap())
+            .unwrap()
+            .timestamp()
+            .as_millisecond() as f64
+    }
+
+    fn times(digits: &str, now: f64, h24: bool) -> Vec<(u16, RingDay)> {
+        alarm_times(digits.to_string(), now, LONDON.to_string(), h24)
+            .into_iter()
+            .map(|t| (t.minute_of_day, t.day))
+            .collect()
+    }
+
+    #[test]
+    fn seven_three_oh_typed_at_three_in_the_afternoon_is_tonight_first_then_tomorrow_morning() {
+        assert_eq!(
+            times("730", at(15, 0), false),
+            vec![
+                (19 * 60 + 30, RingDay::Tonight),
+                (7 * 60 + 30, RingDay::Tomorrow)
+            ]
+        );
+    }
+
+    #[test]
+    fn typed_early_in_the_morning_the_sooner_is_this_morning() {
+        assert_eq!(
+            times("7", at(5, 0), false),
+            vec![(7 * 60, RingDay::ThisMorning), (19 * 60, RingDay::Tonight)]
+        );
+    }
+
+    #[test]
+    fn a_time_only_one_half_of_the_day_has_gives_one_choice() {
+        assert_eq!(
+            times("1930", at(9, 0), false),
+            vec![(19 * 60 + 30, RingDay::Tonight)]
+        );
+        assert_eq!(times("030", at(9, 0), false), vec![(30, RingDay::Tomorrow)]);
+    }
+
+    #[test]
+    fn on_a_24_hour_phone_the_digits_are_the_time_as_typed() {
+        assert_eq!(
+            times("730", at(15, 0), true),
+            vec![(7 * 60 + 30, RingDay::Tomorrow)]
+        );
+    }
+
+    #[test]
+    fn twelve_means_noon_or_midnight() {
+        assert_eq!(
+            times("12", at(9, 0), false),
+            vec![(12 * 60, RingDay::Today), (0, RingDay::Tomorrow)]
+        );
+    }
+
+    #[test]
+    fn digits_that_cant_be_a_time_give_none() {
+        assert!(times("75", at(9, 0), false).is_empty());
+        assert!(times("1275", at(9, 0), false).is_empty());
+        assert!(times("2400", at(9, 0), false).is_empty());
+        assert!(times("", at(9, 0), false).is_empty());
+    }
+
+    #[test]
+    fn a_ring_three_days_away_is_named_by_its_weekday() {
+        assert_eq!(
+            ring_day(
+                at(9, 0) + 3.0 * 86_400_000.0,
+                at(9, 0),
+                &TimeZone::get(LONDON).unwrap()
+            ),
+            RingDay::On {
+                weekday: Weekday::Sunday
+            }
+        );
+    }
+}

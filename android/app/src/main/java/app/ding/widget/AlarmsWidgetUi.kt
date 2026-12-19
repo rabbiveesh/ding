@@ -40,7 +40,7 @@ import app.ding.R
 import app.ding.core.AlarmsWidget
 import app.ding.core.DayRun
 import app.ding.core.NextAlarm
-import app.ding.core.RingDay
+import app.ding.ui.dayWord
 import app.ding.ui.formatTimeOfDay
 import app.ding.ui.roughly
 import app.ding.ui.shortDayName
@@ -159,12 +159,6 @@ private fun nextLine(context: Context, next: NextAlarm, nowMs: Double, wide: Boo
 
 private fun shortDay(context: Context, ms: Double) =
     DateUtils.formatDateTime(context, ms.toLong(), DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_ABBREV_WEEKDAY)
-
-private fun dayWord(context: Context, day: RingDay): String = when (day) {
-    RingDay.Today -> context.getString(R.string.today)
-    RingDay.Tomorrow -> context.getString(R.string.tomorrow)
-    is RingDay.On -> shortDayName(day.weekday)
-}
 
 /** "Sun–Thu", "Mon, Wed", or "Every day"; nothing for an alarm that rings once. */
 private fun runsText(context: Context, runs: List<DayRun>): String? {
