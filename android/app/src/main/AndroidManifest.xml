@@ -72,6 +72,11 @@
             android:exported="false" />
 
         <receiver
+            android:name=".running.UpcomingAlarmReceiver"
+            android:directBootAware="true"
+            android:exported="false" />
+
+        <receiver
             android:name=".widget.DingWidgetReceiver"
             android:exported="true">
             <intent-filter>

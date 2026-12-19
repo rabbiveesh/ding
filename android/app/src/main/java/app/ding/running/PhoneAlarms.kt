@@ -22,6 +22,12 @@ class PhoneAlarms(private val book: AlarmBook, private val rings: Rings) {
     /** Whether the alarm rings on this phone; other phones are untouched. */
     fun setRingHere(id: String, on: Boolean) = changing { book.setRingHere(id, on, now()) }
 
+    /** "Skip once": the alarm's next ring doesn't happen; it rings as usual after. */
+    fun skipOnce(id: String) = changing { book.skipOnce(id, now(), phoneTimeZone()) }
+
+    /** The alarm rings at its next time after all. */
+    fun undoSkip(id: String) = changing { book.undoSkip(id, now()) }
+
     fun clashes() = book.clashes()
 
     fun deletedWhileEdited() = book.deletedWhileEdited()

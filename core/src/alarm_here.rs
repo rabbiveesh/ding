@@ -18,6 +18,9 @@ pub struct AlarmRules {
     pub late_limit_ms: f64,
     /// How long a snooze lasts.
     pub snooze_ms: f64,
+    /// How long before an alarm rings its "Upcoming alarm" notification shows, with
+    /// "Skip once" on it.
+    pub upcoming_ms: f64,
 }
 
 impl Default for AlarmRules {
@@ -25,6 +28,7 @@ impl Default for AlarmRules {
         AlarmRules {
             late_limit_ms: 30.0 * 60_000.0,
             snooze_ms: 10.0 * 60_000.0,
+            upcoming_ms: 2.0 * 60.0 * 60_000.0,
         }
     }
 }
@@ -181,6 +185,7 @@ mod tests {
             set_id: None,
             sound: None,
             armed_at_ms: 0.0,
+            skipped_on: None,
         }
     }
 

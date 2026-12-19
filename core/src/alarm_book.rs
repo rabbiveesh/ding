@@ -11,8 +11,8 @@ use crate::alarm_here::{
     snooze_edits, AlarmRules, HereEdit,
 };
 use crate::alarms::{
-    alarm_clashes, alarm_edits, alarms, alarms_deleted_while_edited, checked, Alarm, AlarmClash,
-    AlarmEdit, AlarmError,
+    alarm_clashes, alarm_edits, alarms, alarms_deleted_while_edited, checked, next_ring,
+    skip_edits, skipped_ring, unskip_edits, Alarm, AlarmClash, AlarmEdit, AlarmError,
 };
 use crate::error::DingError;
 use crate::log::{edits_of, Log};
@@ -31,6 +31,20 @@ pub struct AlarmOnPhone {
     pub ring_here: bool,
     /// When it next rings here, if it does.
     pub next_ring_ms: Option<f64>,
+    /// When the ring the user skipped would have been, while that is still to come.
+    pub skipped_ring_ms: Option<f64>,
+    /// Whether it has a ring to skip: it repeats (one that rings once is switched off instead).
+    pub can_skip: bool,
+}
+
+/// The next alarm to ring on this phone, for its "Upcoming alarm" notification.
+#[derive(uniffi::Record, Clone, Debug, PartialEq)]
+pub struct UpcomingAlarm {
+    pub alarm: AlarmOnPhone,
+    /// When it rings.
+    pub ring_ms: f64,
+    /// When its notification shows: a while before it rings.
+    pub notify_at_ms: f64,
 }
 
 /// An alarm ringing now on this phone.
@@ -115,6 +129,8 @@ impl AlarmBook {
                 AlarmOnPhone {
                     ring_here: mine.ring_here,
                     next_ring_ms: next_ring_here(&alarm, &mine, now_ms, &tz),
+                    skipped_ring_ms: skipped_ring(&alarm, now_ms, &tz),
+                    can_skip: !alarm.weekdays.is_empty(),
                     alarm,
                 }
             })
@@ -140,6 +156,7 @@ impl AlarmBook {
             set_id,
             sound,
             armed_at_ms: at_ms,
+            skipped_on: None,
         })?;
         // This phone's part first: if the alarm itself then fails to save, what is left
         // is state for an alarm that doesn't exist, which nothing reads.
@@ -174,6 +191,51 @@ impl AlarmBook {
     pub fn delete_alarm(&self, id: String, at_ms: f64) -> Result<(), DingError> {
         self.alarms
             .save(at_ms, |_| Ok((edits_of(&id, [Edit::Deleted(true)]), ())))
+    }
+
+    /// "Skip once": the alarm's next ring doesn't happen; it stays on and rings as usual
+    /// after. That is its next ring on this phone, or where it doesn't ring here, its next
+    /// time. Skipping is about the alarm itself, so every phone it rings on skips it.
+    pub fn skip_once(&self, id: String, now_ms: f64, time_zone: String) -> Result<(), DingError> {
+        let tz = zone(&time_zone);
+        let here = self.here.read(alarms_here);
+        self.alarms.save(now_ms, |changes| {
+            let alarm = alarms(changes)
+                .into_iter()
+                .find(|a| a.id == id)
+                .ok_or_else(|| AlarmError::Gone(id.clone()))?;
+            let mine = here.get(&id).cloned().unwrap_or_default();
+            let next = if mine.ring_here {
+                next_ring_here(&alarm, &mine, now_ms, &tz)
+            } else {
+                next_ring(&alarm, alarm.armed_at_ms, now_ms, &tz)
+            };
+            let edits = match next {
+                Some(ring_ms) => skip_edits(&alarm, ring_ms, &tz)?,
+                None => Vec::new(),
+            };
+            Ok((edits_of(&id, edits), ()))
+        })
+    }
+
+    /// Undoes "Skip once": the alarm rings at its next time after all.
+    pub fn undo_skip(&self, id: String, at_ms: f64) -> Result<(), DingError> {
+        self.alarms
+            .save(at_ms, |_| Ok((edits_of(&id, unskip_edits()), ())))
+    }
+
+    /// The next alarm to ring on this phone after `now_ms`, with when its "Upcoming alarm"
+    /// notification shows.
+    pub fn upcoming(&self, now_ms: f64, time_zone: String) -> Option<UpcomingAlarm> {
+        self.alarms(now_ms, time_zone)
+            .into_iter()
+            .filter_map(|alarm| Some((alarm.next_ring_ms?, alarm)))
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(ring_ms, alarm)| UpcomingAlarm {
+                alarm,
+                ring_ms,
+                notify_at_ms: ring_ms - self.rules.upcoming_ms,
+            })
     }
 
     /// Switches ringing for an alarm on this phone on or off. Only this phone is affected.
@@ -394,5 +456,54 @@ mod tests {
         assert!(alarms.alarms(0.0, UTC.to_string()).is_empty());
         assert!(alarms.ringing(SEVEN, UTC.to_string()).is_empty());
         assert_eq!(alarms.next_ring_ms(0.0, UTC.to_string()), None);
+    }
+
+    const DAY: f64 = 24.0 * 60.0 * MINUTE;
+
+    #[test]
+    fn skip_once_skips_tomorrows_ring_on_every_phone_and_undo_brings_it_back() {
+        let store = Arc::new(MemoryStore::default());
+        let (_, alarms) = open(store.clone(), "phone");
+        let wake = add_seven(&alarms, None);
+        alarms
+            .skip_once(wake.id.clone(), MINUTE, UTC.to_string())
+            .unwrap();
+        let listed = &alarms.alarms(MINUTE, UTC.to_string())[0];
+        assert_eq!(listed.skipped_ring_ms, Some(SEVEN));
+        assert_eq!(listed.next_ring_ms, Some(SEVEN + DAY));
+        assert!(alarms.ringing(SEVEN, UTC.to_string()).is_empty());
+
+        // The skip is part of the alarm, so another phone that rings it skips it too.
+        let (_, other) = open(store, "other-phone");
+        other.set_ring_here(wake.id.clone(), true, MINUTE).unwrap();
+        assert!(other.ringing(SEVEN, UTC.to_string()).is_empty());
+        assert_eq!(
+            other.ringing(SEVEN + DAY, UTC.to_string())[0].alarm_id,
+            wake.id
+        );
+
+        alarms.undo_skip(wake.id, 2.0 * MINUTE).unwrap();
+        let listed = &alarms.alarms(2.0 * MINUTE, UTC.to_string())[0];
+        assert_eq!(listed.skipped_ring_ms, None);
+        assert_eq!(listed.next_ring_ms, Some(SEVEN));
+    }
+
+    #[test]
+    fn the_upcoming_alarm_notification_shows_two_hours_before_the_next_ring() {
+        let (_, alarms) = open(Arc::new(MemoryStore::default()), "phone");
+        let wake = add_seven(&alarms, None);
+        let upcoming = alarms.upcoming(MINUTE, UTC.to_string()).unwrap();
+        assert_eq!(upcoming.alarm.alarm.id, wake.id);
+        assert_eq!(upcoming.ring_ms, SEVEN);
+        assert_eq!(upcoming.notify_at_ms, SEVEN - 120.0 * MINUTE);
+        assert!(upcoming.alarm.can_skip);
+
+        alarms.skip_once(wake.id, MINUTE, UTC.to_string()).unwrap();
+        let upcoming = alarms.upcoming(MINUTE, UTC.to_string()).unwrap();
+        assert_eq!(
+            upcoming.ring_ms,
+            SEVEN + DAY,
+            "after skipping, it's the next one"
+        );
     }
 }

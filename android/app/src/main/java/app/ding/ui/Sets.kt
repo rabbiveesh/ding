@@ -26,6 +26,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -64,6 +65,7 @@ import androidx.lifecycle.viewModelScope
 import app.ding.R
 import app.ding.core.AlarmClash
 import app.ding.core.AlarmOnPhone
+import app.ding.core.Day
 import app.ding.core.DingException
 import app.ding.core.Kind
 import app.ding.core.RunningTimer
@@ -80,6 +82,9 @@ import app.ding.core.Vibration
 import app.ding.core.groupBySet
 import app.ding.core.vibrations
 import app.ding.sounds.title
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -290,7 +295,8 @@ fun SetsScreen(
                                 isNew = onPhone.alarm.id in news,
                                 onPickVersion = { pickingAlarm = it },
                                 onEdit = { editingAlarm = AlarmEditing.Existing(onPhone.alarm) },
-                                onRingHere = { alarmsModel.setRingHere(onPhone.alarm, it) }
+                                onRingHere = { alarmsModel.setRingHere(onPhone.alarm, it) },
+                                onSkip = { alarmsModel.toggleSkip(onPhone) }
                             )
                         }
                         // Shown in the order they run in; the drag handle (or, with TalkBack, the row's
@@ -373,7 +379,8 @@ fun SetsScreen(
                     formatTimeOfDay(alarm.minuteOfDay),
                     alarm.name,
                     days(alarm.weekdays),
-                    sets.find { it.id == alarm.setId }?.name
+                    sets.find { it.id == alarm.setId }?.name,
+                    alarm.skippedOn?.let { skippedDay(it) }
                 ).joinToString(stringResource(R.string.list_separator))
             },
             onPick = {
@@ -624,7 +631,10 @@ private fun RunMark(text: String) {
     Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
 }
 
-/** An alarm inside its set: tap it to change it; the switch says whether it rings on this phone. */
+/**
+ * An alarm inside its set: tap it to change it. "Skip once" skips its next ring (tap again to
+ * undo); the switch says whether it rings on this phone. A skipped alarm shows greyed.
+ */
 @Composable
 private fun AlarmRow(
     onPhone: AlarmOnPhone,
@@ -632,32 +642,21 @@ private fun AlarmRow(
     isNew: Boolean,
     onPickVersion: (AlarmClash) -> Unit,
     onEdit: () -> Unit,
-    onRingHere: (Boolean) -> Unit
+    onRingHere: (Boolean) -> Unit,
+    onSkip: () -> Unit
 ) {
-    val context = LocalContext.current
     val ringHereLabel = stringResource(R.string.ring_on_this_phone)
     val alarm = onPhone.alarm
-    val details = listOfNotNull(
-        alarm.name,
-        days(alarm.weekdays),
-        onPhone.nextRingMs?.let {
-            stringResource(
-                R.string.next_ring,
-                DateUtils.formatDateTime(
-                    context,
-                    it.toLong(),
-                    DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_ABBREV_WEEKDAY or DateUtils.FORMAT_SHOW_TIME
-                )
-            )
-        }
-    )
+    val skipped = onPhone.skippedRingMs != null
+    val details = listOfNotNull(alarm.name, days(alarm.weekdays), whenItRings(onPhone))
+    val dim = if (skipped) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
     Row(
         Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable(onClick = onEdit),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Column(Modifier.weight(1f)) {
-            BigNumber(formatTimeOfDay(alarm.minuteOfDay), BigNumbers.clock, MaterialTheme.colorScheme.onSurface)
+            BigNumber(formatTimeOfDay(alarm.minuteOfDay), BigNumbers.clock, dim)
             Text(
                 details.joinToString(stringResource(R.string.list_separator)),
                 style = MaterialTheme.typography.bodySmall,
@@ -666,11 +665,54 @@ private fun AlarmRow(
             clash?.let { VersionsMarker { onPickVersion(it) } }
             if (isNew) NewMark()
         }
+        if (onPhone.canSkip) {
+            val label = stringResource(if (skipped) R.string.undo_skip else R.string.skip_once)
+            val tint = if (skipped) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+            IconToggleButton(checked = skipped, onCheckedChange = { onSkip() }) {
+                Icon(painterResource(R.drawable.ic_skip_next), contentDescription = label, tint = tint)
+            }
+        }
         Switch(
             checked = onPhone.ringHere,
             onCheckedChange = onRingHere,
             modifier = Modifier.semantics { contentDescription = ringHereLabel }
         )
+    }
+}
+
+/** "Skipped Sun 20 Dec": the day an alarm's ring was skipped. */
+@Composable
+private fun skippedDay(day: Day): String = stringResource(
+    R.string.skipped,
+    LocalDate.of(day.year.toInt(), day.month.toInt(), day.day.toInt())
+        .format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
+)
+
+/** "Rings Mon 7:00", or for a skipped alarm, "Skipped Sun · rings next Mon". */
+@Composable
+fun whenItRings(onPhone: AlarmOnPhone): String? {
+    val context = LocalContext.current
+    val day = { ms: Double ->
+        DateUtils.formatDateTime(
+            context,
+            ms.toLong(),
+            DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_ABBREV_WEEKDAY
+        )
+    }
+    val dayAndTime = { ms: Double ->
+        DateUtils.formatDateTime(
+            context,
+            ms.toLong(),
+            DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_ABBREV_WEEKDAY or DateUtils.FORMAT_SHOW_TIME
+        )
+    }
+    val skipped = onPhone.skippedRingMs
+    val next = onPhone.nextRingMs
+    return when {
+        skipped != null && next != null -> stringResource(R.string.skipped_rings_next, day(skipped), day(next))
+        skipped != null -> stringResource(R.string.skipped, day(skipped))
+        next != null -> stringResource(R.string.next_ring, dayAndTime(next))
+        else -> null
     }
 }
 
