@@ -32,6 +32,12 @@ class PhoneAlarms(private val book: AlarmBook, private val rings: Rings) {
     /** What the alarms widget shows now. */
     fun widget(): AlarmsWidget = book.alarmsWidget(now(), phoneTimeZone())
 
+    /** The user swiped away the "Upcoming alarm" notification for the ring at [ringMs]. */
+    fun dismissNotice(id: String, ringMs: Double) = changing { book.dismissNotice(id, ringMs, now()) }
+
+    /** The next alarm to ring here, with whether its "Upcoming alarm" notification shows now. */
+    fun upcoming() = book.upcoming(now(), phoneTimeZone())
+
     fun clashes() = book.clashes()
 
     fun deletedWhileEdited() = book.deletedWhileEdited()
