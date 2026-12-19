@@ -12,8 +12,9 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -24,7 +25,6 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import app.ding.sync.SyncSchedule
-import app.ding.ui.AlarmEditor
 import app.ding.ui.AlarmsViewModel
 import app.ding.ui.CantOpenScreen
 import app.ding.ui.DingTheme
@@ -38,12 +38,12 @@ import app.ding.ui.TimersViewModel
 import app.ding.ui.userMessage
 
 class MainActivity : ComponentActivity() {
-    /** Opened to make a new alarm (the alarms widget's "+ Alarm"). */
-    private var addingAlarm by mutableStateOf(false)
+    /** How many times the app was opened to make a new alarm (the alarms widget's "+ Alarm"). */
+    private var alarmPadAsked by mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        addingAlarm = savedInstanceState == null && intent?.action == NEW_ALARM
+        if (savedInstanceState == null && intent?.action == NEW_ALARM) alarmPadAsked++
         // Ding's look is dark by design, so the system bars' icons are always light.
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
         val books = (application as DingApp).books
@@ -80,6 +80,8 @@ class MainActivity : ComponentActivity() {
                                 restoreState = true
                             }
                         }
+                        // "+ Alarm" on the widget: to Now, where the pad opens in Alarm mode.
+                        LaunchedEffect(alarmPadAsked) { if (alarmPadAsked > 0) goTo(Tab.NOW) }
                         // Each tab keeps clear of the status bar itself; the tab bar, of the navigation bar.
                         Scaffold(
                             contentWindowInsets = WindowInsets(0),
@@ -98,7 +100,9 @@ class MainActivity : ComponentActivity() {
                                 enterTransition = { EnterTransition.None },
                                 exitTransition = { ExitTransition.None }
                             ) {
-                                composable(Tab.NOW.route) { NowScreen(timers, onOpenSync = { nav.navigate(SYNC) }) }
+                                composable(Tab.NOW.route) {
+                                    NowScreen(timers, alarms, onOpenSync = { nav.navigate(SYNC) }, alarmPadAsked)
+                                }
                                 composable(Tab.SETS.route) {
                                     SetsScreen(sets, timers, alarms, onShowNow = { goTo(Tab.NOW) })
                                 }
@@ -108,30 +112,13 @@ class MainActivity : ComponentActivity() {
                     }
                     is OpenedBooks.Failed -> CantOpenScreen(books.error.userMessage)
                 }
-                if (books is OpenedBooks.Ready && addingAlarm) {
-                    val alarms = viewModel {
-                        AlarmsViewModel(books.alarms, books.sets, books.sharing, tookInUpdates())
-                    }
-                    val sets by alarms.sets.collectAsStateWithLifecycle()
-                    AlarmEditor(
-                        existing = null,
-                        newSetId = null,
-                        sets = sets,
-                        onSave = {
-                            alarms.add(it)
-                            addingAlarm = false
-                        },
-                        onDelete = null,
-                        onDismiss = { addingAlarm = false }
-                    )
-                }
             }
         }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.action == NEW_ALARM) addingAlarm = true
+        if (intent.action == NEW_ALARM) alarmPadAsked++
     }
 
     // Pull what the other devices did when the app comes back; push what was done here when it goes.

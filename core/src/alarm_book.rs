@@ -11,8 +11,8 @@ use crate::alarm_here::{
     snooze_edits, AlarmRules, HereEdit,
 };
 use crate::alarms::{
-    alarm_clashes, alarm_edits, alarms, alarms_deleted_while_edited, checked, next_ring,
-    skip_edits, skipped_ring, unskip_edits, Alarm, AlarmClash, AlarmEdit, AlarmError,
+    alarm_clashes, alarm_edits, alarms, alarms_deleted_while_edited, checked, goes_after_ringing,
+    next_ring, skip_edits, skipped_ring, unskip_edits, Alarm, AlarmClash, AlarmEdit, AlarmError,
 };
 use crate::error::DingError;
 use crate::log::{edits_of, Log};
@@ -290,14 +290,17 @@ impl AlarmBook {
             };
             if let Some(edits) = missed_edits(&alarm, mine, self.rules, now_ms, &tz) {
                 self.save_here(&alarm.id, edits, now_ms)?;
+                self.gone_after_ringing(&alarm.id, now_ms)?;
             }
         }
         Ok(())
     }
 
-    /// Stops an alarm ringing on this phone until its next time.
+    /// Stops an alarm ringing on this phone until its next time. A one-time alarm in no set
+    /// has then done its job and deletes itself.
     pub fn dismiss(&self, id: String, now_ms: f64) -> Result<(), DingError> {
-        self.save_here(&id, dismiss_edits(now_ms), now_ms)
+        self.save_here(&id, dismiss_edits(now_ms), now_ms)?;
+        self.gone_after_ringing(&id, now_ms)
     }
 
     /// Stops an alarm ringing on this phone for a while (ten minutes), then rings again.
@@ -325,6 +328,19 @@ impl AlarmBook {
                 !hidden_placed(a.set_id.as_deref(), by, &sets, &hidden_sets, &viewer)
             })
             .collect()
+    }
+
+    /// Deletes the alarm if it is one that goes once it has rung.
+    fn gone_after_ringing(&self, id: &str, at_ms: f64) -> Result<(), DingError> {
+        let goes = self
+            .alarms
+            .read(alarms)
+            .iter()
+            .any(|a| a.id == id && goes_after_ringing(a));
+        if goes {
+            self.delete_alarm(id.to_string(), at_ms)?;
+        }
+        Ok(())
     }
 
     fn save_here(&self, id: &str, edits: Vec<HereEdit>, at_ms: f64) -> Result<(), DingError> {
@@ -512,5 +528,46 @@ mod tests {
             SEVEN + DAY,
             "after skipping, it's the next one"
         );
+    }
+
+    #[test]
+    fn a_one_time_alarm_in_no_set_deletes_itself_once_dismissed_but_one_in_a_set_stays() {
+        let (sets, alarms) = open(Arc::new(MemoryStore::default()), "phone");
+        let once = alarms
+            .add_alarm(None, 7 * 60, vec![], None, None, 0.0)
+            .unwrap();
+        let mornings = sets
+            .add_set(
+                "Mornings".to_string(),
+                Sound::PhoneAlarm,
+                crate::ring::Vibration::Standard,
+                0.0,
+            )
+            .unwrap();
+        let kept = alarms
+            .add_alarm(None, 7 * 60, vec![], Some(mornings.id), None, 0.0)
+            .unwrap();
+        alarms.dismiss(once.id.clone(), SEVEN + MINUTE).unwrap();
+        alarms.dismiss(kept.id.clone(), SEVEN + MINUTE).unwrap();
+        let left: Vec<String> = alarms
+            .alarms(SEVEN + MINUTE, UTC.to_string())
+            .into_iter()
+            .map(|a| a.alarm.id)
+            .collect();
+        assert_eq!(left, vec![kept.id]);
+    }
+
+    #[test]
+    fn a_one_time_alarm_missed_while_the_phone_was_off_goes_too() {
+        let (_, alarms) = open(Arc::new(MemoryStore::default()), "phone");
+        alarms
+            .add_alarm(None, 7 * 60, vec![], None, None, 0.0)
+            .unwrap();
+        alarms
+            .skip_missed(SEVEN + 60.0 * MINUTE, UTC.to_string())
+            .unwrap();
+        assert!(alarms
+            .alarms(SEVEN + 60.0 * MINUTE, UTC.to_string())
+            .is_empty());
     }
 }

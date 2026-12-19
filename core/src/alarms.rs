@@ -289,6 +289,12 @@ pub fn alarm_edits(before: Option<&Alarm>, after: &Alarm, now_ms: f64) -> Vec<Ed
     edits
 }
 
+/// Whether the alarm deletes itself once it has rung: one that rings once and is in no set
+/// was only ever for that one time. Its time stays in the alarm log (a delete is a tombstone).
+pub fn goes_after_ringing(alarm: &Alarm) -> bool {
+    alarm.weekdays.is_empty() && alarm.set_id.is_none()
+}
+
 /// The edits for "Skip once": the alarm's ring at `ring_ms` (its next one) doesn't happen,
 /// and it rings as usual after that. Only a repeating alarm has a ring to skip; one that
 /// rings once is switched off instead.

@@ -1,5 +1,6 @@
 package app.ding.ui
 
+import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
@@ -31,6 +32,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -43,6 +47,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -51,13 +56,17 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.ding.R
+import app.ding.core.AlarmTime
 import app.ding.core.Recent
 import app.ding.core.RunningTimer
 import app.ding.core.SaveSuggestion
 import app.ding.core.Set
+import app.ding.core.alarmTimeDigits
+import app.ding.core.alarmTimes
+import app.ding.running.phoneTimeZone
 import kotlinx.coroutines.delay
 
-/** The most digits the number pad takes: up to 999 minutes. */
+/** The most digits the number pad takes for a timer: up to 999 minutes. */
 private const val MAX_DIGITS = 3
 
 /**
@@ -65,7 +74,7 @@ private const val MAX_DIGITS = 3
  * number pad, where typing a number and Start runs a one-off timer.
  */
 @Composable
-fun NowScreen(viewModel: TimersViewModel, onOpenSync: () -> Unit) {
+fun NowScreen(viewModel: TimersViewModel, alarms: AlarmsViewModel, onOpenSync: () -> Unit, alarmPadAsked: Int = 0) {
     val running by viewModel.running.collectAsStateWithLifecycle()
     val waiting by viewModel.waiting.collectAsStateWithLifecycle()
     val recents by viewModel.recents.collectAsStateWithLifecycle()
@@ -74,6 +83,16 @@ fun NowScreen(viewModel: TimersViewModel, onOpenSync: () -> Unit) {
     val error by viewModel.error.collectAsStateWithLifecycle()
     var naming by remember { mutableStateOf<Pair<Recent, String?>?>(null) }
     var padTapped by rememberSaveable { mutableStateOf(false) }
+    var alarmMode by rememberSaveable { mutableStateOf(false) }
+    val justSet by alarms.justSet.collectAsStateWithLifecycle()
+    val alarmError by alarms.error.collectAsStateWithLifecycle()
+    // Opened for a new alarm (the alarms widget's "+ Alarm"): the pad, in Alarm mode.
+    LaunchedEffect(alarmPadAsked) {
+        if (alarmPadAsked > 0) {
+            alarmMode = true
+            padTapped = true
+        }
+    }
     LifecycleResumeEffect(Unit) {
         viewModel.refreshSets()
         viewModel.checkNews()
@@ -103,7 +122,17 @@ fun NowScreen(viewModel: TimersViewModel, onOpenSync: () -> Unit) {
             viewModel.unreadableSaves.takeIf { it > 0u }?.toInt()?.let {
                 Text(pluralStringResource(R.plurals.unreadable_saves, it, it))
             }
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            (error ?: alarmError)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            justSet?.let { set ->
+                AlarmSetCard(
+                    set,
+                    sets,
+                    onUndo = alarms::undoJustSet,
+                    onRepeat = alarms::repeatJustSet,
+                    onKeepIn = alarms::keepJustSetIn,
+                    onClose = alarms::closeJustSet
+                )
+            }
             running.forEach { timer ->
                 Running(timer, onAddMinute = { viewModel.addMinute(timer) }, onStop = { viewModel.stop(timer) })
             }
@@ -123,11 +152,17 @@ fun NowScreen(viewModel: TimersViewModel, onOpenSync: () -> Unit) {
         // The pad folds away so what's going has the room, unless there's nothing else to show. The
         // usual lengths are always in the one-tap row, so only recents count as something else.
         NumberPad(
-            open = padTapped || (running.isEmpty() && waiting.isEmpty() && recents.isEmpty()),
+            open = padTapped || (running.isEmpty() && waiting.isEmpty() && recents.isEmpty() && justSet == null),
+            alarmMode = alarmMode,
+            onAlarmMode = { alarmMode = it },
             onOpen = { padTapped = true },
             onClose = { padTapped = false }.takeIf { padTapped },
             onStart = { name, minutes ->
                 viewModel.startOneOff(name, minutes)
+                padTapped = false
+            },
+            onSetAlarm = {
+                alarms.setFromPad(it)
                 padTapped = false
             }
         )
@@ -319,11 +354,21 @@ private fun KeepSuggestion(recent: Recent, sets: List<Set>, onKeep: (setId: Stri
 @Composable
 private fun NumberPad(
     open: Boolean,
+    alarmMode: Boolean,
+    onAlarmMode: (Boolean) -> Unit,
     onOpen: () -> Unit,
     onClose: (() -> Unit)?,
-    onStart: (name: String, minutes: UInt) -> Unit
+    onStart: (name: String, minutes: UInt) -> Unit,
+    onSetAlarm: (AlarmTime) -> Unit
 ) {
     var digits by rememberSaveable { mutableStateOf("") }
+    val context = LocalContext.current
+    val maxDigits = if (alarmMode) alarmTimeDigits().toInt() else MAX_DIGITS
+    val alarmTimes = if (alarmMode && digits.isNotEmpty()) {
+        alarmTimes(digits, System.currentTimeMillis().toDouble(), phoneTimeZone(), DateFormat.is24HourFormat(context))
+    } else {
+        emptyList()
+    }
     var name by rememberSaveable { mutableStateOf("") }
     var naming by rememberSaveable { mutableStateOf(false) }
     val minutes = digits.toUIntOrNull()?.takeIf { it > 0u }
@@ -339,14 +384,36 @@ private fun NumberPad(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        MinutesField(digits, focused = open, onClick = onOpen) {
-            if (open && !naming) {
+        AnimatedVisibility(open) {
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                listOf(false, true).forEachIndexed { i, alarm ->
+                    SegmentedButton(
+                        selected = alarmMode == alarm,
+                        onClick = {
+                            if (alarmMode != alarm) digits = ""
+                            onAlarmMode(alarm)
+                        },
+                        shape = SegmentedButtonDefaults.itemShape(i, 2),
+                        label = { Text(stringResource(if (alarm) R.string.mode_alarm else R.string.mode_timer)) }
+                    )
+                }
+            }
+        }
+        MinutesField(
+            if (alarmMode) typedTime(digits) else digits.ifEmpty { "0" },
+            empty = digits.isEmpty(),
+            unit = if (alarmMode) null else stringResource(R.string.minutes_short),
+            clickLabel = stringResource(if (alarmMode) R.string.type_time else R.string.type_minutes),
+            focused = open,
+            onClick = onOpen
+        ) {
+            if (open && !naming && !alarmMode) {
                 TextButton(onClick = { naming = true }) { Text(stringResource(R.string.add_name)) }
             }
         }
         AnimatedVisibility(open) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (naming) {
+                if (naming && !alarmMode) {
                     OutlinedTextField(
                         value = name,
                         onValueChange = { name = it },
@@ -359,7 +426,7 @@ private fun NumberPad(
                 listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9")).forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         row.forEach { digit ->
-                            Key(Modifier.weight(1f), onClick = { if (digits.length < MAX_DIGITS) digits += digit }) {
+                            Key(Modifier.weight(1f), onClick = { if (digits.length < maxDigits) digits += digit }) {
                                 Text(digit, style = MaterialTheme.typography.headlineMedium.copy(fontFamily = Numbers))
                             }
                         }
@@ -374,8 +441,9 @@ private fun NumberPad(
                             maxLines = 1
                         )
                     }
-                    // No leading zeros: "0" only adds to a number already started.
-                    val canAddZero = digits.isNotEmpty() && digits.length < MAX_DIGITS
+                    // No leading zeros for minutes: "0" only adds to a number already started. A time
+                    // of day can start with one ("030" is half past midnight).
+                    val canAddZero = (alarmMode || digits.isNotEmpty()) && digits.length < maxDigits
                     Key(Modifier.weight(1f), onClick = { if (canAddZero) digits += "0" }) {
                         Text("0", style = MaterialTheme.typography.headlineMedium.copy(fontFamily = Numbers))
                     }
@@ -387,16 +455,23 @@ private fun NumberPad(
                         )
                     }
                 }
-                Button(
-                    onClick = { minutes?.let(start) },
-                    enabled = minutes != null,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)
-                ) {
-                    Text(
-                        minutes?.let { pluralStringResource(R.plurals.start_minutes, it.toInt(), it.toInt()) }
-                            ?: stringResource(R.string.start_timer),
-                        style = MaterialTheme.typography.titleLarge
-                    )
+                if (alarmMode) {
+                    AlarmTimeButtons(alarmTimes) { time ->
+                        onSetAlarm(time)
+                        digits = ""
+                    }
+                } else {
+                    Button(
+                        onClick = { minutes?.let(start) },
+                        enabled = minutes != null,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)
+                    ) {
+                        Text(
+                            minutes?.let { pluralStringResource(R.plurals.start_minutes, it.toInt(), it.toInt()) }
+                                ?: stringResource(R.string.start_timer),
+                            style = MaterialTheme.typography.titleLarge
+                        )
+                    }
                 }
             }
         }
@@ -408,20 +483,28 @@ private fun NumberPad(
  * amber while the keys are up. Tapping it brings the keys up. [end] goes at its right-hand side.
  */
 @Composable
-private fun MinutesField(digits: String, focused: Boolean, onClick: () -> Unit, end: @Composable () -> Unit) {
+private fun MinutesField(
+    shown: String,
+    empty: Boolean,
+    unit: String?,
+    clickLabel: String,
+    focused: Boolean,
+    onClick: () -> Unit,
+    end: @Composable () -> Unit
+) {
     val colors = MaterialTheme.colorScheme
     Row(
         Modifier
             .fillMaxWidth()
             .border(2.dp, if (focused) colors.primary else colors.outline, MaterialTheme.shapes.small)
             .background(colors.surfaceContainerLow, MaterialTheme.shapes.small)
-            .clickable(onClickLabel = stringResource(R.string.type_minutes), onClick = onClick)
+            .clickable(onClickLabel = clickLabel, onClick = onClick)
             .padding(start = 16.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        BigNumber(digits.ifEmpty { "0" }, BigNumbers.typed, if (digits.isEmpty()) colors.outline else colors.onSurface)
+        BigNumber(shown, BigNumbers.typed, if (empty) colors.outline else colors.onSurface)
         Text(
-            stringResource(R.string.minutes_short),
+            unit.orEmpty(),
             style = MaterialTheme.typography.titleLarge,
             color = colors.onSurfaceVariant,
             modifier = Modifier.padding(start = 8.dp).weight(1f)
