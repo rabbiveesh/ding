@@ -1,5 +1,6 @@
 package app.ding
 
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -12,6 +13,8 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -21,6 +24,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import app.ding.sync.SyncSchedule
+import app.ding.ui.AlarmEditor
 import app.ding.ui.AlarmsViewModel
 import app.ding.ui.CantOpenScreen
 import app.ding.ui.DingTheme
@@ -34,8 +38,12 @@ import app.ding.ui.TimersViewModel
 import app.ding.ui.userMessage
 
 class MainActivity : ComponentActivity() {
+    /** Opened to make a new alarm (the alarms widget's "+ Alarm"). */
+    private var addingAlarm by mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        addingAlarm = savedInstanceState == null && intent?.action == NEW_ALARM
         // Ding's look is dark by design, so the system bars' icons are always light.
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
         val books = (application as DingApp).books
@@ -100,8 +108,30 @@ class MainActivity : ComponentActivity() {
                     }
                     is OpenedBooks.Failed -> CantOpenScreen(books.error.userMessage)
                 }
+                if (books is OpenedBooks.Ready && addingAlarm) {
+                    val alarms = viewModel {
+                        AlarmsViewModel(books.alarms, books.sets, books.sharing, tookInUpdates())
+                    }
+                    val sets by alarms.sets.collectAsStateWithLifecycle()
+                    AlarmEditor(
+                        existing = null,
+                        newSetId = null,
+                        sets = sets,
+                        onSave = {
+                            alarms.add(it)
+                            addingAlarm = false
+                        },
+                        onDelete = null,
+                        onDismiss = { addingAlarm = false }
+                    )
+                }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == NEW_ALARM) addingAlarm = true
     }
 
     // Pull what the other devices did when the app comes back; push what was done here when it goes.
@@ -115,7 +145,10 @@ class MainActivity : ComponentActivity() {
         SyncSchedule.now(this)
     }
 
-    private companion object {
-        const val SYNC = "sync"
+    companion object {
+        private const val SYNC = "sync"
+
+        /** Opens the app to make a new alarm. */
+        const val NEW_ALARM = "app.ding.action.NEW_ALARM"
     }
 }

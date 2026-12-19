@@ -3,7 +3,7 @@ package app.ding.running
 import app.ding.core.RunBook
 import app.ding.core.RunningTimer
 import app.ding.core.Timer
-import app.ding.core.Widget
+import app.ding.core.TimersWidget
 import java.util.TimeZone
 
 /** Starting and changing timers on this phone. The rules are the core's [RunBook]. */
@@ -16,8 +16,11 @@ class RunningTimers(private val book: RunBook, private val rings: Rings) {
     /** The steps of series waiting their turn, first to start first. */
     fun waiting(): List<RunningTimer> = book.waiting(now())
 
-    /** What the home screen widget shows, given the saved timers. */
-    fun widget(saved: List<Timer>): Widget = book.widget(saved, now())
+    /** What the timers widget shows, given the saved timers. */
+    fun widget(saved: List<Timer>): TimersWidget = book.timersWidget(saved, now())
+
+    /** The durations to offer as one tap, in seconds, shortest first. */
+    fun quickStarts(): List<UInt> = book.quickStarts(now())
 
     /** Starts a one-off timer right away; a blank name means none. */
     fun startOneOff(name: String?, durationSecs: UInt): RunningTimer = changing {
