@@ -112,6 +112,15 @@ object RingNotifications {
             .setContentIntent(openApp(context))
             .setOnlyAlertOnce(true)
             .setSilent(true)
+            .setDeleteIntent(
+                PendingIntent.getBroadcast(
+                    context,
+                    0,
+                    AlarmActionReceiver.intent(context, AlarmActionReceiver.NOTICE_SWIPED, alarm.id)
+                        .putExtra(AlarmActionReceiver.RING_MS, upcoming.ringMs),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+                )
+            )
         if (upcoming.alarm.canSkip) {
             builder.addAction(
                 0,

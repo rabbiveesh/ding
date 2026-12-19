@@ -42,6 +42,8 @@ pub struct AlarmHere {
     /// Rings at or before this have been dismissed or snoozed (or were missed).
     pub handled_until_ms: f64,
     pub snoozed_until_ms: Option<f64>,
+    /// The ring whose "Upcoming alarm" notification the user swiped away, so it stays away.
+    pub notice_dismissed_for_ms: Option<f64>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -51,6 +53,7 @@ pub enum HereEdit {
     ArmedHere(f64),
     HandledUntil(f64),
     SnoozedUntil(Option<f64>),
+    NoticeDismissedFor(f64),
 }
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -59,6 +62,7 @@ pub enum HereField {
     ArmedHere,
     HandledUntil,
     SnoozedUntil,
+    NoticeDismissedFor,
 }
 
 pub type HereChange = Change<HereEdit>;
@@ -73,6 +77,7 @@ impl Record for AlarmHere {
             HereEdit::ArmedHere(_) => HereField::ArmedHere,
             HereEdit::HandledUntil(_) => HereField::HandledUntil,
             HereEdit::SnoozedUntil(_) => HereField::SnoozedUntil,
+            HereEdit::NoticeDismissedFor(_) => HereField::NoticeDismissedFor,
         }
     }
 
@@ -82,6 +87,7 @@ impl Record for AlarmHere {
             HereEdit::ArmedHere(at) => self.armed_here_ms = *at,
             HereEdit::HandledUntil(at) => self.handled_until_ms = *at,
             HereEdit::SnoozedUntil(at) => self.snoozed_until_ms = *at,
+            HereEdit::NoticeDismissedFor(ring) => self.notice_dismissed_for_ms = Some(*ring),
         }
     }
 }
@@ -139,6 +145,14 @@ pub fn next_ring_here(alarm: &Alarm, here: &AlarmHere, now_ms: f64, tz: &TimeZon
         (Some(a), Some(b)) => Some(a.min(b)),
         (a, b) => a.or(b),
     }
+}
+
+/// Whether the "Upcoming alarm" notification for the ring at `ring_ms` shows at `now_ms`: from
+/// `lead_ms` before the ring until it rings, unless the user swiped it away. However the alarm
+/// got to be that close (set, switched on, unskipped, synced in, the clock moved), it shows at
+/// once.
+pub fn notice_shows(here: &AlarmHere, ring_ms: f64, lead_ms: f64, now_ms: f64) -> bool {
+    now_ms >= ring_ms - lead_ms && now_ms < ring_ms && here.notice_dismissed_for_ms != Some(ring_ms)
 }
 
 /// The edits that dismiss whatever is ringing of an alarm at `now_ms`.

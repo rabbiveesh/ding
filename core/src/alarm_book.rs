@@ -7,8 +7,8 @@ use change_graph::Edit;
 use jiff::tz::TimeZone;
 
 use crate::alarm_here::{
-    alarms_here, dismiss_edits, missed_edits, next_ring_here, ring_here_edits, ringing_since,
-    snooze_edits, AlarmRules, HereEdit,
+    alarms_here, dismiss_edits, missed_edits, next_ring_here, notice_shows, ring_here_edits,
+    ringing_since, snooze_edits, AlarmRules, HereEdit,
 };
 use crate::alarms::{
     alarm_clashes, alarm_edits, alarms, alarms_deleted_while_edited, checked, goes_after_ringing,
@@ -46,6 +46,9 @@ pub struct UpcomingAlarm {
     pub ring_ms: f64,
     /// When its notification shows: a while before it rings.
     pub notify_at_ms: f64,
+    /// Whether its notification shows now: it is within that while and the user hasn't
+    /// swiped it away.
+    pub notice_shows: bool,
 }
 
 /// An alarm ringing now on this phone.
@@ -228,14 +231,20 @@ impl AlarmBook {
     /// The next alarm to ring on this phone after `now_ms`, with when its "Upcoming alarm"
     /// notification shows.
     pub fn upcoming(&self, now_ms: f64, time_zone: String) -> Option<UpcomingAlarm> {
+        let here = self.here.read(alarms_here);
+        let lead = self.rules.upcoming_ms;
         self.alarms(now_ms, time_zone)
             .into_iter()
             .filter_map(|alarm| Some((alarm.next_ring_ms?, alarm)))
             .min_by(|a, b| a.0.total_cmp(&b.0))
-            .map(|(ring_ms, alarm)| UpcomingAlarm {
-                alarm,
-                ring_ms,
-                notify_at_ms: ring_ms - self.rules.upcoming_ms,
+            .map(|(ring_ms, alarm)| {
+                let mine = here.get(&alarm.alarm.id).cloned().unwrap_or_default();
+                UpcomingAlarm {
+                    notice_shows: notice_shows(&mine, ring_ms, lead, now_ms),
+                    alarm,
+                    ring_ms,
+                    notify_at_ms: ring_ms - lead,
+                }
             })
     }
 
@@ -243,6 +252,12 @@ impl AlarmBook {
     pub fn alarms_widget(&self, now_ms: f64, time_zone: String) -> AlarmsWidget {
         let tz = zone(&time_zone);
         alarms_widget(&self.alarms(now_ms, time_zone), now_ms, &tz)
+    }
+
+    /// The user swiped away the "Upcoming alarm" notification for the alarm's ring at
+    /// `ring_ms`: it stays away for that ring. Only this phone is affected.
+    pub fn dismiss_notice(&self, id: String, ring_ms: f64, at_ms: f64) -> Result<(), DingError> {
+        self.save_here(&id, vec![HereEdit::NoticeDismissedFor(ring_ms)], at_ms)
     }
 
     /// Switches ringing for an alarm on this phone on or off. Only this phone is affected.
@@ -569,5 +584,60 @@ mod tests {
         assert!(alarms
             .alarms(SEVEN + 60.0 * MINUTE, UTC.to_string())
             .is_empty());
+    }
+
+    #[test]
+    fn an_alarm_set_less_than_two_hours_ahead_shows_its_notice_at_once_until_swiped_away() {
+        let (_, alarms) = open(Arc::new(MemoryStore::default()), "phone");
+        let wake = add_seven(&alarms, None);
+        let early = SEVEN - 150.0 * MINUTE;
+        assert!(
+            !alarms
+                .upcoming(early, UTC.to_string())
+                .unwrap()
+                .notice_shows
+        );
+        let hour_before = SEVEN - 60.0 * MINUTE;
+        assert!(
+            alarms
+                .upcoming(hour_before, UTC.to_string())
+                .unwrap()
+                .notice_shows
+        );
+
+        alarms.dismiss_notice(wake.id, SEVEN, hour_before).unwrap();
+        assert!(
+            !alarms
+                .upcoming(hour_before, UTC.to_string())
+                .unwrap()
+                .notice_shows
+        );
+        // The next day's ring gets its own notice.
+        assert!(
+            alarms
+                .upcoming(SEVEN + DAY - 60.0 * MINUTE, UTC.to_string())
+                .unwrap()
+                .notice_shows
+        );
+    }
+
+    #[test]
+    fn unskipping_within_two_hours_brings_the_notice_back_at_once() {
+        let (_, alarms) = open(Arc::new(MemoryStore::default()), "phone");
+        let wake = add_seven(&alarms, None);
+        let hour_before = SEVEN - 60.0 * MINUTE;
+        alarms
+            .skip_once(wake.id.clone(), hour_before, UTC.to_string())
+            .unwrap();
+        assert!(
+            !alarms
+                .upcoming(hour_before, UTC.to_string())
+                .unwrap()
+                .notice_shows
+        );
+        alarms.undo_skip(wake.id, hour_before).unwrap();
+        let upcoming = alarms.upcoming(hour_before, UTC.to_string()).unwrap();
+        assert_eq!(upcoming.ring_ms, SEVEN);
+        assert!(upcoming.notice_shows);
     }
 }

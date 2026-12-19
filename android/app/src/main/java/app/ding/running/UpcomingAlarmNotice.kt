@@ -12,17 +12,13 @@ import app.ding.widget.DingWidgets.untilWidgetsRedrawn
 
 /**
  * The "Upcoming alarm" notification, a while before the next alarm rings, with "Skip once"
- * on it. Which alarm is next and when the notification is due are the core's; this only
- * keeps the phone's notification and its wake-up in step with that.
+ * on it. Which alarm is next, and whether its notification shows now, are the core's; this
+ * only keeps the phone's notification and its wake-up in step with that.
  */
 object UpcomingAlarmNotice {
-    private const val TAG = "upcoming"
+    const val TAG = "upcoming"
 
-    /**
-     * Brings the notice in step with [upcoming]: wakes at its time to show it, and if it is
-     * already showing, updates it (or takes it away when no alarm is due within the lead).
-     * It is shown only by its own wake-up, so one the user swiped away doesn't come back.
-     */
+    /** Shows, updates or takes away the notice as the core says, and wakes when it is next due. */
     fun refresh(context: Context, upcoming: UpcomingAlarm?, nowMs: Double) {
         val manager = context.getSystemService(AlarmManager::class.java)
         val wake = wakeIntent(context)
@@ -32,17 +28,14 @@ object UpcomingAlarmNotice {
             manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, upcoming.notifyAtMs.toLong(), wake)
         }
         val notifications = NotificationManagerCompat.from(context)
-        val showing = notifications.activeNotifications.any { it.tag == TAG }
-        if (!showing) return
-        if (upcoming != null && upcoming.notifyAtMs <= nowMs) {
+        if (upcoming != null && upcoming.noticeShows) {
             show(context, upcoming)
         } else {
             notifications.cancel(TAG, 0)
         }
     }
 
-    /** Shows the notice for [upcoming], if notifications are allowed. */
-    fun show(context: Context, upcoming: UpcomingAlarm) {
+    private fun show(context: Context, upcoming: UpcomingAlarm) {
         val notifications = NotificationManagerCompat.from(context)
         if (!notifications.areNotificationsEnabled()) return
         try {
@@ -60,14 +53,10 @@ object UpcomingAlarmNotice {
     )
 }
 
-/** It's time for the "Upcoming alarm" notification. */
+/** It's time for the "Upcoming alarm" notification: bring the phone in step, which shows it. */
 class UpcomingAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val rings = context.rings() ?: return
-        val now = System.currentTimeMillis().toDouble()
-        val upcoming = rings.upcoming() ?: return
-        if (upcoming.notifyAtMs <= now) UpcomingAlarmNotice.show(context, upcoming)
-        rings.refresh()
+        context.rings()?.refresh()
         untilWidgetsRedrawn()
     }
 }
