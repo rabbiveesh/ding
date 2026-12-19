@@ -75,7 +75,7 @@ class UpcomingAlarmNoticeTest {
         waitFor("the notice") { notice() != null }
         val shown = notice()!!.notification
         assertEquals(context.getString(R.string.upcoming_alarm), shown.extras.getString(NotificationCompat.EXTRA_TITLE))
-        assertEquals(formatTimeOfDay(minute), shown.extras.getCharSequence(NotificationCompat.EXTRA_TEXT).toString())
+        assertEquals(formatTimeOfDay(context, minute), shown.extras.getCharSequence(NotificationCompat.EXTRA_TEXT).toString())
         assertEquals(
             listOf(context.getString(R.string.skip_once), context.getString(R.string.open)),
             shown.actions.map { it.title.toString() }
