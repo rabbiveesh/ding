@@ -18,6 +18,14 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Sync with the cloud. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- "Say it": the phone's own speech recognition listens. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+    </queries>
 
     <!-- Ding's data is in device-protected storage, and the parts that ring are direct-boot
          aware, so timers ring after a reboot even before the phone is first unlocked. -->

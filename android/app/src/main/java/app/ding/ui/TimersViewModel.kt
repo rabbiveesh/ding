@@ -8,6 +8,7 @@ import app.ding.core.OneTap
 import app.ding.core.Recent
 import app.ding.core.RecentBook
 import app.ding.core.RunningTimer
+import app.ding.core.SaidTimer
 import app.ding.core.Set
 import app.ding.core.SetBook
 import app.ding.core.Sharing
@@ -136,6 +137,9 @@ class TimersViewModel(
     fun startOneOff(name: String, minutes: UInt) = edit { runs.startOneOff(name, minutes * 60u) }
 
     fun start(timer: Timer) = edit { runs.start(timer) }
+
+    /** Starts a timer as understood from what the user said (and changed). */
+    fun startSaid(said: SaidTimer) = edit { runs.startOneOff(said.name, said.secs) }
 
     /** Runs [timers] one after another, each starting when the one before it ends. */
     fun startSeries(timers: List<Timer>) = edit { runs.startSeries(timers) }
