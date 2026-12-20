@@ -35,7 +35,8 @@ mod widget;
 
 pub use alarm_book::{AlarmBook, AlarmOnPhone, RingingAlarm, UpcomingAlarm};
 pub use alarm_times::{
-    alarm_time_digits, alarm_times, repeat_days, ring_day_in, AlarmTime, Repeat, RingDay,
+    alarm_time_digits, alarm_times, repeat_days, ring_day_in, ring_day_on, AlarmTime, Repeat,
+    RingDay,
 };
 pub use alarms::{Alarm, AlarmClash, AlarmVersion, Day};
 pub use cloud::{BundlePage, Cloud, CloudBundle, CloudError, Space};

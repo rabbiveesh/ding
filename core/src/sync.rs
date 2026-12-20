@@ -736,7 +736,15 @@ mod tests {
         let sets = SetBook::open(a.timers.sharing(), a.timers.clone()).unwrap();
         let alarms = AlarmBook::open(a.store.clone(), "a".to_string(), sets).unwrap();
         alarms
-            .add_alarm(Some("Up".to_string()), 7 * 60, vec![], None, None, 1.0)
+            .add_alarm(
+                Some("Up".to_string()),
+                7 * 60,
+                vec![],
+                None,
+                None,
+                None,
+                1.0,
+            )
             .unwrap();
         a.syncer.sync(cloud.clone(), me(), 0.0).unwrap();
         let keys = cloud.keys(&me()[0]);

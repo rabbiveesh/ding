@@ -105,6 +105,24 @@ class ScreensTest {
     }
 
     @Test
+    fun saying_tomorrow_at_six_forty_am_sets_an_alarm_for_tomorrow_named_nothing() {
+        showSayIt()
+        compose.onNodeWithText(context.getString(R.string.say_or_type)).performTextReplacement("tomorrow at 6:40 a.m.")
+
+        compose.onNodeWithText(context.getString(R.string.tomorrow)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.set_alarm)).performClick()
+
+        val set = phone.alarms.alarms().single()
+        assertEquals(null, set.alarm.name)
+        val tomorrow = java.time.LocalDate.now().plusDays(1)
+        assertEquals(tomorrow.dayOfMonth.toUByte(), set.alarm.onDay?.day)
+        val rings = java.time.Instant.ofEpochMilli(set.nextRingMs!!.toLong())
+            .atZone(java.time.ZoneId.systemDefault())
+        assertEquals(tomorrow, rings.toLocalDate())
+        assertEquals(6 * 60 + 40, rings.hour * 60 + rings.minute)
+    }
+
+    @Test
     fun saying_wake_six_forty_five_weekdays_sets_a_weekday_alarm() {
         showSayIt()
         compose.onNodeWithText(context.getString(R.string.say_or_type)).performTextReplacement("wake 6:45 weekdays")

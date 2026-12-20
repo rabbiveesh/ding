@@ -30,6 +30,9 @@ pub struct Alarm {
     /// The local day whose ring the user chose to skip ("Skip once"), if any. Only a ring
     /// still to come matters: once that day is past, the alarm simply rings as before.
     pub skipped_on: Option<Day>,
+    /// For an alarm that rings once: the local day it rings on ("next Friday"). None rings at
+    /// the first time of day after it was set. An alarm that repeats has none.
+    pub on_day: Option<Day>,
 }
 
 /// A day on the calendar, in the phone's local time.
@@ -71,6 +74,8 @@ pub enum AlarmEdit {
     /// "Skip once": the day whose ring is skipped, or none to ring as usual. A user decision
     /// about the alarm itself, so it syncs like the alarm (unlike dismiss and snooze).
     SkippedOn(Option<Day>),
+    /// The day a one-time alarm rings on, or none for the first time of day after it was set.
+    OnDay(Option<Day>),
 }
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -82,6 +87,7 @@ pub enum AlarmField {
     Sound,
     ArmedAt,
     SkippedOn,
+    OnDay,
 }
 
 pub type AlarmChange = Change<AlarmEdit>;
@@ -96,6 +102,7 @@ pub struct AlarmDraft {
     sound: Option<Sound>,
     armed_at_ms: Option<f64>,
     skipped_on: Option<Day>,
+    on_day: Option<Day>,
 }
 
 impl Record for AlarmDraft {
@@ -111,6 +118,7 @@ impl Record for AlarmDraft {
             AlarmEdit::Sound(_) => AlarmField::Sound,
             AlarmEdit::ArmedAt(_) => AlarmField::ArmedAt,
             AlarmEdit::SkippedOn(_) => AlarmField::SkippedOn,
+            AlarmEdit::OnDay(_) => AlarmField::OnDay,
         }
     }
 
@@ -123,6 +131,7 @@ impl Record for AlarmDraft {
             AlarmEdit::Sound(sound) => self.sound = sound.clone(),
             AlarmEdit::ArmedAt(at) => self.armed_at_ms = Some(*at),
             AlarmEdit::SkippedOn(day) => self.skipped_on = *day,
+            AlarmEdit::OnDay(day) => self.on_day = *day,
         }
     }
 }
@@ -148,6 +157,7 @@ impl AlarmDraft {
             sound: self.sound,
             armed_at_ms: self.armed_at_ms?,
             skipped_on: self.skipped_on,
+            on_day: self.on_day,
         })
     }
 }
@@ -244,6 +254,10 @@ pub fn checked(mut alarm: Alarm) -> Result<Alarm, AlarmError> {
         .filter(|name| !name.is_empty());
     alarm.weekdays.sort();
     alarm.weekdays.dedup();
+    // An alarm that repeats rings on its weekdays, never on one date.
+    if !alarm.weekdays.is_empty() {
+        alarm.on_day = None;
+    }
     Ok(alarm)
 }
 
@@ -262,8 +276,16 @@ pub fn alarm_edits(before: Option<&Alarm>, after: &Alarm, now_ms: f64) -> Vec<Ed
     );
     let time_changed = before.is_none_or(|b| b.minute_of_day != after.minute_of_day);
     set(time_changed, AlarmEdit::MinuteOfDay(after.minute_of_day));
-    let days_changed = before.map_or(!after.weekdays.is_empty(), |b| b.weekdays != after.weekdays);
-    set(days_changed, AlarmEdit::Weekdays(after.weekdays.clone()));
+    let days_changed = before.map_or(!after.weekdays.is_empty(), |b| b.weekdays != after.weekdays)
+        || before.map_or(after.on_day.is_some(), |b| b.on_day != after.on_day);
+    set(
+        before.map_or(!after.weekdays.is_empty(), |b| b.weekdays != after.weekdays),
+        AlarmEdit::Weekdays(after.weekdays.clone()),
+    );
+    set(
+        before.map_or(after.on_day.is_some(), |b| b.on_day != after.on_day),
+        AlarmEdit::OnDay(after.on_day),
+    );
     set(
         before.map_or(after.set_id.is_some(), |b| b.set_id != after.set_id),
         AlarmEdit::SetId(after.set_id.clone()),
@@ -358,9 +380,18 @@ const DAYS_TO_LOOK: i64 = 8;
 /// first time of day after it was set.
 pub fn next_ring(alarm: &Alarm, armed_at_ms: f64, after_ms: f64, tz: &TimeZone) -> Option<f64> {
     if alarm.weekdays.is_empty() {
-        first_after(alarm, armed_at_ms, tz).filter(|&once| once > after_ms)
+        once(alarm, armed_at_ms, tz).filter(|&once| once > after_ms)
     } else {
         first_after(alarm, after_ms.max(armed_at_ms), tz)
+    }
+}
+
+/// When an alarm that rings once rings: on its day if it has one (if that is after it was
+/// set), else at the first time of day after it was set.
+fn once(alarm: &Alarm, armed_at_ms: f64, tz: &TimeZone) -> Option<f64> {
+    match alarm.on_day.and_then(Day::date) {
+        Some(date) => on(alarm, date, tz).filter(|&at| at > armed_at_ms),
+        None => first_after(alarm, armed_at_ms, tz),
     }
 }
 
@@ -383,7 +414,7 @@ pub fn last_ring(
 ) -> Option<f64> {
     let from = after_ms.max(armed_at_ms);
     if alarm.weekdays.is_empty() {
-        let once = first_after(alarm, armed_at_ms, tz)?;
+        let once = once(alarm, armed_at_ms, tz)?;
         return (once > from && once <= now_ms).then_some(once);
     }
     let start = local_date(now_ms, tz)?.tomorrow().ok()?;
@@ -423,6 +454,7 @@ mod tests {
             sound: None,
             armed_at_ms,
             skipped_on: None,
+            on_day: None,
         }
     }
 
@@ -607,5 +639,50 @@ mod tests {
         assert!(!alarm_edits(Some(&before), &renamed, 5.0)
             .iter()
             .any(|e| matches!(e, Edit::Set(AlarmEdit::SkippedOn(_)))));
+    }
+
+    #[test]
+    fn a_one_time_alarm_on_a_date_rings_that_day_and_not_before() {
+        // Set on Thursday 10 December 2026 for 20:00 on Friday the 18th.
+        let set = at(LONDON, 2026, 12, 10, 12, 0);
+        let friday = Alarm {
+            on_day: Some(Day {
+                year: 2026,
+                month: 12,
+                day: 18,
+            }),
+            ..alarm(20 * 60, vec![], set)
+        };
+        let ring = at(LONDON, 2026, 12, 18, 20, 0);
+        assert_eq!(next_ring(&friday, set, set, &tz(LONDON)), Some(ring));
+        assert_eq!(
+            last_ring(
+                &friday,
+                set,
+                set,
+                at(LONDON, 2026, 12, 10, 20, 1),
+                &tz(LONDON)
+            ),
+            None,
+            "it doesn't ring tonight"
+        );
+        assert_eq!(
+            last_ring(&friday, set, set, ring + 60_000.0, &tz(LONDON)),
+            Some(ring)
+        );
+        assert_eq!(next_ring(&friday, set, ring, &tz(LONDON)), None);
+    }
+
+    #[test]
+    fn an_alarm_made_to_repeat_drops_its_date() {
+        let dated = Alarm {
+            on_day: Some(Day {
+                year: 2026,
+                month: 12,
+                day: 18,
+            }),
+            ..alarm(SEVEN, vec![Weekday::Monday], 0.0)
+        };
+        assert_eq!(checked(dated).unwrap().on_day, None);
     }
 }

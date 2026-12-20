@@ -4,6 +4,7 @@ import app.ding.core.Alarm
 import app.ding.core.AlarmBook
 import app.ding.core.AlarmOnPhone
 import app.ding.core.AlarmsWidget
+import app.ding.core.Day
 import app.ding.core.Sound
 import app.ding.core.Weekday
 
@@ -13,8 +14,15 @@ class PhoneAlarms(private val book: AlarmBook, private val rings: Rings) {
 
     fun alarms(): List<AlarmOnPhone> = book.alarms(now(), phoneTimeZone())
 
-    fun add(name: String?, minuteOfDay: UShort, weekdays: List<Weekday>, setId: String?, sound: Sound?) =
-        changing { book.addAlarm(name, minuteOfDay, weekdays, setId, sound, now()) }
+    /** Sets a new alarm; [onDay] is the day a one-time alarm rings on, if it was given one. */
+    fun add(
+        name: String?,
+        minuteOfDay: UShort,
+        weekdays: List<Weekday>,
+        setId: String?,
+        sound: Sound?,
+        onDay: Day? = null
+    ) = changing { book.addAlarm(name, minuteOfDay, weekdays, onDay, setId, sound, now()) }
 
     fun edit(alarm: Alarm) = changing { book.editAlarm(alarm, now()) }
 

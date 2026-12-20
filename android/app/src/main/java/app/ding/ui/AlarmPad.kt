@@ -1,6 +1,7 @@
 package app.ding.ui
 
 import android.content.Context
+import android.text.format.DateFormat
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,6 +45,9 @@ import app.ding.core.Weekday
 import app.ding.core.repeatDays
 import app.ding.core.ringDayIn
 import app.ding.running.phoneTimeZone
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlin.math.ceil
 
 /** Typed digits as a time of day reads: "7", "7:30", "19:30". */
@@ -57,6 +61,8 @@ fun dayWord(context: Context, day: RingDay): String = when (day) {
     RingDay.Tonight -> context.getString(R.string.tonight)
     RingDay.Tomorrow -> context.getString(R.string.tomorrow)
     is RingDay.On -> shortDayName(day.weekday)
+    is RingDay.OnDate -> LocalDate.of(day.day.year.toInt(), day.day.month.toInt(), day.day.day.toInt())
+        .format(DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(Locale.getDefault(), "EEEdMMM")))
 }
 
 /**
