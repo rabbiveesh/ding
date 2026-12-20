@@ -135,6 +135,33 @@ pub struct NextAlarm {
     pub day_runs: Vec<DayRun>,
     /// Whether that ring is skipped ("Skipped Sun · rings next Mon", with "Undo skip").
     pub skipped: bool,
+    /// How long until it rings, roughly ("in 45 min", "in 9 h").
+    pub until: Until,
+}
+
+/// How long until a ring, as the widget says it: minutes under an hour, else hours, rounded.
+#[derive(uniffi::Enum, Clone, Copy, Debug, PartialEq)]
+pub enum Until {
+    Minutes { count: u32 },
+    Hours { count: u32 },
+}
+
+/// How long from `now_ms` until `ring_ms`, and when that next reads differently. Minutes
+/// count up to the ring (never "in 0 min"); from an hour on it is hours, to the nearest.
+pub fn until_ring(ring_ms: f64, now_ms: f64) -> (Until, f64) {
+    const MINUTE: f64 = 60_000.0;
+    let minutes = ((ring_ms - now_ms) / MINUTE).ceil().max(1.0) as u32;
+    if minutes < 60 {
+        let changes = ring_ms - f64::from(minutes - 1) * MINUTE;
+        return (Until::Minutes { count: minutes }, changes);
+    }
+    let hours = (minutes + 30) / 60;
+    // The last minute count that still reads as this many hours, less one.
+    let next_minutes = if hours == 1 { 59 } else { 60 * hours - 31 };
+    (
+        Until::Hours { count: hours },
+        ring_ms - f64::from(next_minutes) * MINUTE,
+    )
 }
 
 /// A later ring, for "then 8:00 Sat".
@@ -152,6 +179,9 @@ pub struct AlarmsWidget {
     pub next: Option<NextAlarm>,
     /// The ring after that one.
     pub then: Option<LaterRing>,
+    /// When the widget next reads differently with nothing changed ("in 45 min" becoming
+    /// "in 44 min", "Tomorrow" becoming "Today" at midnight): redraw it then.
+    pub redraw_at_ms: Option<f64>,
 }
 
 /// The alarms widget at `now_ms` in `tz`, from the alarms as this phone sees them. Only
@@ -174,6 +204,11 @@ pub fn alarms_widget(alarms: &[AlarmOnPhone], now_ms: f64, tz: &TimeZone) -> Ala
         day: ring_day(ring_ms, now_ms, tz),
         day_runs: day_runs(&alarm.alarm.weekdays),
         skipped,
+        until: until_ring(ring_ms, now_ms).0,
+    });
+    let redraw_at_ms = next.as_ref().map(|next| {
+        let (_, changes) = until_ring(next.ring_ms, now_ms);
+        next_midnight(now_ms, tz).map_or(changes, |midnight| changes.min(midnight))
     });
     let then = rings
         .iter()
@@ -184,7 +219,25 @@ pub fn alarms_widget(alarms: &[AlarmOnPhone], now_ms: f64, tz: &TimeZone) -> Ala
             ring_ms,
             day: ring_day(ring_ms, now_ms, tz),
         });
-    AlarmsWidget { next, then }
+    AlarmsWidget {
+        next,
+        then,
+        redraw_at_ms,
+    }
+}
+
+/// The next local midnight after `now_ms`, when "Tomorrow" becomes "Today".
+fn next_midnight(now_ms: f64, tz: &TimeZone) -> Option<f64> {
+    let now = jiff::Timestamp::from_millisecond(now_ms as i64)
+        .ok()?
+        .to_zoned_datetime(tz.clone());
+    let midnight = now
+        .date()
+        .tomorrow()
+        .ok()?
+        .to_zoned_datetime(tz.clone())
+        .ok()?;
+    Some(midnight.timestamp().as_millisecond() as f64)
 }
 
 /// Weekdays as runs of days in a row, wrapping round the week: Sunday to Thursday is one run.
@@ -538,8 +591,48 @@ mod tests {
             alarms_widget(&[theirs], 0.0, &TimeZone::UTC),
             AlarmsWidget {
                 next: None,
-                then: None
+                then: None,
+                redraw_at_ms: None
             }
         );
+    }
+
+    #[test]
+    fn the_widget_counts_minutes_under_an_hour_and_redraws_when_the_count_changes() {
+        // 44.5 minutes away reads "in 45 min" until it is 44 minutes away.
+        let ring = 100.0 * MINUTE;
+        let now = ring - 44.5 * MINUTE;
+        assert_eq!(
+            until_ring(ring, now),
+            (Until::Minutes { count: 45 }, ring - 44.0 * MINUTE)
+        );
+        assert_eq!(until_ring(ring, ring - 1.0).0, Until::Minutes { count: 1 });
+    }
+
+    #[test]
+    fn from_an_hour_on_the_widget_says_hours_to_the_nearest() {
+        let ring = 1000.0 * MINUTE;
+        // 9 h 20 min reads "9 h" until 8 h 29 min, when it reads "8 h".
+        let (until, changes) = until_ring(ring, ring - (9.0 * 60.0 + 20.0) * MINUTE);
+        assert_eq!(until, Until::Hours { count: 9 });
+        assert_eq!(changes, ring - (8.0 * 60.0 + 29.0) * MINUTE);
+        assert_eq!(
+            until_ring(ring, ring - 9.0 * 60.0 * MINUTE).0,
+            Until::Hours { count: 9 }
+        );
+        // An hour and a bit reads "1 h" until 59 minutes, which reads in minutes.
+        let (until, changes) = until_ring(ring, ring - 80.0 * MINUTE);
+        assert_eq!(until, Until::Hours { count: 1 });
+        assert_eq!(changes, ring - 59.0 * MINUTE);
+    }
+
+    #[test]
+    fn the_alarms_widget_redraws_at_midnight_when_tomorrow_becomes_today() {
+        let hour = 60.0 * MINUTE;
+        // 23:45 UTC; the alarm is at 07:00 tomorrow, "in 7 h" until 00:31.
+        let now = 23.75 * hour;
+        let seven = on_phone("seven", 7 * 60, Some(DAY + 7.0 * hour), None);
+        let widget = alarms_widget(&[seven], now, &TimeZone::UTC);
+        assert_eq!(widget.redraw_at_ms, Some(DAY));
     }
 }

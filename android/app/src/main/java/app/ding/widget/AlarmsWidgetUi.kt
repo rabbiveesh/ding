@@ -40,9 +40,9 @@ import app.ding.R
 import app.ding.core.AlarmsWidget
 import app.ding.core.DayRun
 import app.ding.core.NextAlarm
+import app.ding.core.Until
 import app.ding.ui.dayWord
 import app.ding.ui.formatTimeOfDay
-import app.ding.ui.roughly
 import app.ding.ui.shortDayName
 
 /**
@@ -152,9 +152,23 @@ private fun nextLine(context: Context, next: NextAlarm, nowMs: Double, wide: Boo
     val parts = listOfNotNull(
         dayWord(context, next.day),
         if (wide) runsText(context, next.dayRuns) else null,
-        context.getString(R.string.in_time, roughly(context, next.ringMs - nowMs))
+        context.getString(R.string.in_time, untilText(context, next.until))
     )
     return parts.joinToString(separator)
+}
+
+/** "45 min" or "9 h": how long until the ring, as the core rounds it. */
+private fun untilText(context: Context, until: Until): String = when (until) {
+    is Until.Minutes -> context.resources.getQuantityString(
+        R.plurals.minutes_rough,
+        until.count.toInt(),
+        until.count.toInt()
+    )
+    is Until.Hours -> context.resources.getQuantityString(
+        R.plurals.hours_rough,
+        until.count.toInt(),
+        until.count.toInt()
+    )
 }
 
 private fun shortDay(context: Context, ms: Double) =

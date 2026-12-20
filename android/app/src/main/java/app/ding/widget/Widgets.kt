@@ -1,7 +1,11 @@
 package app.ding.widget
 
+import android.app.AlarmManager
+import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.os.Build
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.glance.GlanceId
@@ -59,6 +63,8 @@ object DingWidgets {
                 widget.update(context, id)
             }
         }
+        val alarmsShown = manager.getGlanceIds(AlarmsWidgetUi::class.java).isNotEmpty()
+        WidgetClock.set(context, if (alarmsShown) books(context)?.alarms?.widget()?.redrawAtMs else null)
     }
 
     /** Waits (a few seconds at most) for redraws already asked for. */
@@ -84,6 +90,38 @@ object DingWidgets {
     }
 
     private const val SETTLE_MS = 8_000L
+}
+
+/**
+ * Wakes the widgets when the alarms widget would read differently with nothing changed
+ * ("in 45 min" becoming "in 44 min", "Tomorrow" becoming "Today"), as the core says. Only
+ * while an alarms widget is on the home screen, and not in deep sleep: nobody is looking then.
+ */
+object WidgetClock {
+    fun set(context: Context, atMs: Double?) {
+        val alarms = context.getSystemService(AlarmManager::class.java)
+        val wake = PendingIntent.getBroadcast(
+            context,
+            0,
+            Intent(context, WidgetClockReceiver::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        if (atMs == null) {
+            alarms.cancel(wake)
+        } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarms.canScheduleExactAlarms()) {
+            alarms.setExact(AlarmManager.RTC, atMs.toLong(), wake)
+        } else {
+            alarms.set(AlarmManager.RTC, atMs.toLong(), wake)
+        }
+    }
+}
+
+/** The widgets' clock struck: redraw them. */
+class WidgetClockReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        DingWidgets.update(context)
+        with(DingWidgets) { untilWidgetsRedrawn() }
+    }
 }
 
 /** Whether a widget's state says to draw again; reading it makes the widget follow changes. */

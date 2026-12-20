@@ -57,7 +57,9 @@ pub use store::{ChangeStore, StoreError};
 pub use sync::{sync_rules, syncs_to_cloud, SyncReport, SyncRules, Syncer};
 pub use timer_book::TimerBook;
 pub use timers::{Timer, TimerChange, TimerClash, TimerVersion};
-pub use widget::{AlarmsWidget, DayRun, LaterRing, NextAlarm, TimerKey, TimerStrip, TimersWidget};
+pub use widget::{
+    AlarmsWidget, DayRun, LaterRing, NextAlarm, TimerKey, TimerStrip, TimersWidget, Until,
+};
 
 uniffi::setup_scaffolding!();
 

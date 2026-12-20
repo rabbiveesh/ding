@@ -8,6 +8,9 @@ import androidx.glance.testing.unit.hasTextEqualTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.ding.R
+import app.ding.core.RunningTimer
+import app.ding.core.TimerStrip
+import app.ding.core.TimersWidget
 import app.ding.core.Weekday
 import app.ding.ui.TestPhone
 import app.ding.ui.formatTimeOfDay
@@ -83,5 +86,37 @@ class WidgetsTest {
 
         onNode(hasText(context.getString(R.string.undo_skip))).assertExists()
         onNode(hasText(context.getString(R.string.skipped, ""))).assertExists()
+    }
+
+    @Test
+    fun a_ringing_timer_turns_the_timers_widget_amber_with_times_up_plus_one_and_dismiss() =
+        runGlanceAppWidgetUnitTest {
+            setContext(context)
+            setAppWidgetSize(DpSize(300.dp, 60.dp))
+            val now = phone.now()
+            val ringing = TimersWidget.Ringing(
+                TimerStrip(RunningTimer("run", null, "Eggs", 420u, now - 420_000, now, true), null)
+            )
+            provideComposable { TimersContent(ringing) }
+
+            onNode(hasText(context.getString(R.string.times_up_shout))).assertExists()
+            onNode(hasText("Eggs")).assertExists()
+            onNode(hasText(context.getString(R.string.plus_one))).assertExists()
+            onNode(hasText(context.getString(R.string.dismiss_timer))).assertExists()
+            onNode(hasText(context.getString(R.string.stop_timer))).assertDoesNotExist()
+        }
+
+    @Test
+    fun at_two_by_one_a_ringing_timer_still_offers_dismiss() = runGlanceAppWidgetUnitTest {
+        setContext(context)
+        setAppWidgetSize(DpSize(130.dp, 60.dp))
+        val now = phone.now()
+        val ringing = TimersWidget.Ringing(
+            TimerStrip(RunningTimer("run", null, "Eggs", 420u, now - 420_000, now, true), null)
+        )
+        provideComposable { TimersContent(ringing) }
+
+        onNode(hasText(context.getString(R.string.times_up_shout))).assertExists()
+        onNode(hasText(context.getString(R.string.dismiss_timer))).assertExists()
     }
 }

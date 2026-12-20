@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The alarms widget. Every change redraws it; the half-hourly update keeps "in 9 h" and
-     "Tomorrow" true as time passes. -->
+<!-- The alarms widget. Every change redraws it, and so does its own clock when "in 45 min" or
+     "Tomorrow" would read differently (WidgetClock); the half-hourly update is only a backstop. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     android:description="@string/alarms_widget_description"
