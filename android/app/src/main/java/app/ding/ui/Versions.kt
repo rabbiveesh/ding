@@ -50,7 +50,9 @@ fun <V, T> VersionsDialog(
                 Text(stringResource(R.string.pick_a_version_why))
                 versions.forEachIndexed { n, version ->
                     val label = record(version)?.let { describe(it) } ?: stringResource(R.string.version_deleted)
-                    OutlinedButton(onClick = { onPick(version) }, modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(shape = MaterialTheme.shapes.small, onClick = {
+                        onPick(version)
+                    }, modifier = Modifier.fillMaxWidth()) {
                         Text(if (n == 0) stringResource(R.string.version_showing, label) else label)
                     }
                 }
@@ -71,8 +73,12 @@ fun DeletedWhileEdited(name: String, onKeepDeleted: () -> Unit, onRestore: () ->
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.deleted_while_edited, name))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onKeepDeleted) { Text(stringResource(R.string.keep_deleted)) }
-                Button(onClick = onRestore) { Text(stringResource(R.string.bring_back)) }
+                OutlinedButton(shape = MaterialTheme.shapes.small, onClick = onKeepDeleted) {
+                    Text(stringResource(R.string.keep_deleted))
+                }
+                Button(shape = MaterialTheme.shapes.small, onClick = onRestore) {
+                    Text(stringResource(R.string.bring_back))
+                }
             }
         }
     }

@@ -238,7 +238,9 @@ fun SetsScreen(
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             Header(stringResource(R.string.sets).uppercase()) {
-                OutlinedButton(onClick = { editingSet = SetEditing.New }) { Text(stringResource(R.string.new_set)) }
+                OutlinedButton(shape = MaterialTheme.shapes.small, onClick = {
+                    editingSet = SetEditing.New
+                }) { Text(stringResource(R.string.new_set)) }
             }
             HorizontalDivider()
             LazyColumn(Modifier.fillMaxSize()) {
@@ -523,7 +525,11 @@ private fun SetSection(
             Column(Modifier.padding(start = 38.dp, end = 16.dp, bottom = 14.dp)) {
                 // Steps run in the order shown, which the user sets by dragging.
                 if (group.timers.size > 1) {
-                    Button(onClick = onRunInOrder, modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+                    Button(
+                        shape = MaterialTheme.shapes.small,
+                        onClick = onRunInOrder,
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)
+                    ) {
                         Text(stringResource(R.string.run_in_order))
                     }
                 }
@@ -533,8 +539,12 @@ private fun SetSection(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    OutlinedButton(onClick = onAddTimer) { Text(stringResource(R.string.add_timer)) }
-                    OutlinedButton(onClick = onAddAlarm) { Text(stringResource(R.string.add_alarm)) }
+                    OutlinedButton(shape = MaterialTheme.shapes.small, onClick = onAddTimer) {
+                        Text(stringResource(R.string.add_timer))
+                    }
+                    OutlinedButton(shape = MaterialTheme.shapes.small, onClick = onAddAlarm) {
+                        Text(stringResource(R.string.add_alarm))
+                    }
                     if (set != null) {
                         TextButton(onClick = onEditSet) {
                             Text(stringResource(R.string.edit_set), color = colors.onSurfaceVariant)

@@ -16,11 +16,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AssistChip
@@ -112,7 +118,12 @@ fun SayItScreen(timers: TimersViewModel, alarms: AlarmsViewModel, onDone: () -> 
     var alarm by remember(said) { mutableStateOf((said as? Said.Alarm)?.alarm) }
     var timer by remember(said) { mutableStateOf((said as? Said.Timer)?.timer) }
 
-    Column(Modifier.fillMaxSize().imePadding()) {
+    // Off the tabs, so it keeps clear of the navigation bar itself (and of the keyboard).
+    Column(
+        Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars).only(WindowInsetsSides.Bottom))
+    ) {
         Header(stringResource(R.string.say_it).uppercase()) {
             TextButton(onClick = onDone) { Text(stringResource(R.string.cancel)) }
         }
@@ -149,6 +160,7 @@ fun SayItScreen(timers: TimersViewModel, alarms: AlarmsViewModel, onDone: () -> 
         val current = alarm
         val currentTimer = timer
         Button(
+            shape = MaterialTheme.shapes.small,
             onClick = {
                 if (current != null) {
                     alarms.setSaid(current)
