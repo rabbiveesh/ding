@@ -122,6 +122,22 @@ class ScreensTest {
     }
 
     @Test
+    fun the_digits_typed_stay_when_switching_between_timer_and_alarm() {
+        val timers = phone.timersModel()
+        val alarms = phone.alarmsModel()
+        compose.setContent { DingTheme { NowScreen(timers, alarms, onOpenSync = {}) } }
+
+        listOf("7", "3", "0").forEach { compose.onNodeWithText(it).performClick() }
+        compose.onNodeWithText("730").assertIsDisplayed()
+
+        compose.onNodeWithText(context.getString(R.string.mode_alarm)).performClick()
+        compose.onNodeWithText("7:30").assertIsDisplayed()
+
+        compose.onNodeWithText(context.getString(R.string.mode_timer)).performClick()
+        compose.onNodeWithText("730").assertIsDisplayed()
+    }
+
+    @Test
     fun an_alarm_can_be_named_on_the_pad_before_it_is_set_and_renamed_on_its_card() {
         val timers = phone.timersModel()
         val alarms = phone.alarmsModel()

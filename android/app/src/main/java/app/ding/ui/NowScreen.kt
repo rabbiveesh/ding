@@ -399,7 +399,16 @@ private fun NumberPad(
                     SegmentedButton(
                         selected = alarmMode == alarm,
                         onClick = {
-                            if (alarmMode != alarm) digits = ""
+                            // What was typed stays: 730 minutes reads 7:30 as a time, and back.
+                            // Only what the other mode can't take goes (a timer has no leading
+                            // zeros, and fewer digits).
+                            if (alarmMode != alarm) {
+                                digits = if (alarm) {
+                                    digits.take(alarmTimeDigits().toInt())
+                                } else {
+                                    digits.trimStart('0').take(MAX_DIGITS)
+                                }
+                            }
                             onAlarmMode(alarm)
                         },
                         shape = SegmentedButtonDefaults.itemShape(i, 2),
