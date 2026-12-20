@@ -10,6 +10,7 @@ use crate::alarm_here::{
     alarms_here, dismiss_edits, missed_edits, next_ring_here, notice_shows, ring_here_edits,
     ringing_since, snooze_edits, AlarmRules, HereEdit,
 };
+use crate::alarm_times::{learned_times, AlarmTime, LearnRules};
 use crate::alarms::{
     alarm_clashes, alarm_edits, alarms, alarms_deleted_while_edited, checked, goes_after_ringing,
     next_ring, skip_edits, skipped_ring, unskip_edits, Alarm, AlarmClash, AlarmEdit, AlarmError,
@@ -250,6 +251,15 @@ impl AlarmBook {
                     notify_at_ms: ring_ms - lead,
                 }
             })
+    }
+
+    /// The times of day this phone set alarms for most often lately, as one-time alarms set
+    /// now: one-tap picks on the pad in Alarm mode.
+    pub fn learned_times(&self, now_ms: f64, time_zone: String) -> Vec<AlarmTime> {
+        let tz = zone(&time_zone);
+        let device = self.alarms.device().to_string();
+        self.alarms
+            .read(|changes| learned_times(changes, &device, LearnRules::default(), now_ms, &tz))
     }
 
     /// What the alarms widget shows at `now_ms`: the next alarm to ring here and the one after.
@@ -644,5 +654,38 @@ mod tests {
         let upcoming = alarms.upcoming(hour_before, UTC.to_string()).unwrap();
         assert_eq!(upcoming.ring_ms, SEVEN);
         assert!(upcoming.notice_shows);
+    }
+
+    #[test]
+    fn the_times_set_most_often_come_back_as_picks_even_from_alarms_that_deleted_themselves() {
+        let (_, alarms) = open(Arc::new(MemoryStore::default()), "phone");
+        // 6:40 three times (one-time alarms that went after ringing), 7:30 once.
+        for day in 0..3 {
+            let at = f64::from(day) * DAY;
+            let once = alarms
+                .add_alarm(None, 6 * 60 + 40, vec![], None, None, None, at)
+                .unwrap();
+            alarms.dismiss(once.id, at + 7.0 * 60.0 * MINUTE).unwrap();
+        }
+        alarms
+            .add_alarm(None, 7 * 60 + 30, vec![], None, None, None, 3.0 * DAY)
+            .unwrap();
+        let picks: Vec<u16> = alarms
+            .learned_times(3.0 * DAY + MINUTE, UTC.to_string())
+            .into_iter()
+            .map(|t| t.minute_of_day)
+            .collect();
+        assert_eq!(picks, vec![6 * 60 + 40, 7 * 60 + 30]);
+    }
+
+    #[test]
+    fn another_phones_alarm_times_dont_become_picks_here() {
+        let store = Arc::new(MemoryStore::default());
+        let (_, theirs) = open(store.clone(), "their-phone");
+        theirs
+            .add_alarm(None, 5 * 60, vec![], None, None, None, 0.0)
+            .unwrap();
+        let (_, mine) = open(store, "my-phone");
+        assert!(mine.learned_times(MINUTE, UTC.to_string()).is_empty());
     }
 }

@@ -91,6 +91,7 @@ fun NowScreen(
     var padTapped by rememberSaveable { mutableStateOf(false) }
     var alarmMode by rememberSaveable { mutableStateOf(false) }
     val justSet by alarms.justSet.collectAsStateWithLifecycle()
+    val learnedTimes by alarms.learnedTimes.collectAsStateWithLifecycle()
     val alarmError by alarms.error.collectAsStateWithLifecycle()
     // Opened for a new alarm (the alarms widget's "+ Alarm"): the pad, in Alarm mode.
     LaunchedEffect(alarmPadAsked) {
@@ -162,6 +163,7 @@ fun NowScreen(
             open = padTapped || (running.isEmpty() && waiting.isEmpty() && recents.isEmpty() && justSet == null),
             alarmMode = alarmMode,
             onAlarmMode = { alarmMode = it },
+            learnedTimes = learnedTimes,
             onOpen = { padTapped = true },
             onClose = { padTapped = false }.takeIf { padTapped },
             onStart = { name, minutes ->
@@ -368,6 +370,7 @@ private fun NumberPad(
     open: Boolean,
     alarmMode: Boolean,
     onAlarmMode: (Boolean) -> Unit,
+    learnedTimes: List<AlarmTime>,
     onOpen: () -> Unit,
     onClose: (() -> Unit)?,
     onStart: (name: String, minutes: UInt) -> Unit,
@@ -478,6 +481,21 @@ private fun NumberPad(
                             contentDescription = stringResource(R.string.delete_digit),
                             tint = colors.onSurfaceVariant
                         )
+                    }
+                }
+                // Times set often lately, one tap each, until a time is typed.
+                if (alarmMode && digits.isEmpty() && learnedTimes.isNotEmpty()) {
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        learnedTimes.forEach { time ->
+                            Chip(formatTimeOfDay(time.minuteOfDay)) {
+                                onSetAlarm(time, name.trim())
+                                name = ""
+                                naming = false
+                            }
+                        }
                     }
                 }
                 if (alarmMode) {

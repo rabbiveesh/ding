@@ -5,7 +5,11 @@ use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use jiff::Timestamp;
 
-use crate::alarms::{next_ring, Alarm, Day};
+use std::collections::BTreeMap;
+
+use change_graph::Edit;
+
+use crate::alarms::{next_ring, Alarm, AlarmChange, AlarmEdit, Day};
 use crate::runs::Weekday;
 
 /// Which day a ring is, as people say it.
@@ -145,28 +149,83 @@ pub fn alarm_times(digits: String, now_ms: f64, time_zone: String) -> Vec<AlarmT
     };
     let mut times: Vec<AlarmTime> = hours
         .into_iter()
-        .filter_map(|hour| {
-            let minute_of_day = hour * 60 + minute;
-            let once = Alarm {
-                id: String::new(),
-                name: None,
-                minute_of_day,
-                weekdays: Vec::new(),
-                set_id: None,
-                sound: None,
-                armed_at_ms: now_ms,
-                skipped_on: None,
-                on_day: None,
-            };
-            let ring_ms = next_ring(&once, now_ms, now_ms, &tz)?;
-            Some(AlarmTime {
-                minute_of_day,
-                ring_ms,
-                day: ring_day(ring_ms, now_ms, &tz),
-            })
-        })
+        .filter_map(|hour| alarm_time_at(hour * 60 + minute, now_ms, &tz))
         .collect();
     times.sort_by(|a, b| a.ring_ms.total_cmp(&b.ring_ms));
+    times
+}
+
+/// A one-time alarm set now for `minute_of_day`: when it rings.
+fn alarm_time_at(minute_of_day: u16, now_ms: f64, tz: &TimeZone) -> Option<AlarmTime> {
+    let once = Alarm {
+        id: String::new(),
+        name: None,
+        minute_of_day,
+        weekdays: Vec::new(),
+        set_id: None,
+        sound: None,
+        armed_at_ms: now_ms,
+        skipped_on: None,
+        on_day: None,
+    };
+    let ring_ms = next_ring(&once, now_ms, now_ms, tz)?;
+    Some(AlarmTime {
+        minute_of_day,
+        ring_ms,
+        day: ring_day(ring_ms, now_ms, tz),
+    })
+}
+
+/// How alarm times are learned from the alarms set before, as data so it can be tuned.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LearnRules {
+    /// Alarms set this many days back count.
+    pub days: f64,
+    /// This many times are offered.
+    pub count: usize,
+}
+
+impl Default for LearnRules {
+    fn default() -> Self {
+        LearnRules {
+            days: 60.0,
+            count: 4,
+        }
+    }
+}
+
+/// The times of day alarms were set for most often lately on `device` (more recently first
+/// among equals), as one-time alarms set now, by time of day. Every time an alarm was set for
+/// a time counts, including alarms since deleted (a delete is a tombstone, so they are still
+/// in the log): the one-time alarms that delete themselves after ringing teach this too.
+/// Only this phone's own alarms teach it, so nobody else's times show up as picks.
+pub fn learned_times(
+    changes: &[AlarmChange],
+    device: &str,
+    rules: LearnRules,
+    now_ms: f64,
+    tz: &TimeZone,
+) -> Vec<AlarmTime> {
+    let since = now_ms - rules.days * 86_400_000.0;
+    let mut counts: BTreeMap<u16, (usize, f64)> = BTreeMap::new();
+    for change in changes
+        .iter()
+        .filter(|c| c.device == device && c.at >= since)
+    {
+        if let Edit::Set(AlarmEdit::MinuteOfDay(minute)) = change.edit {
+            let entry = counts.entry(minute).or_insert((0, f64::NEG_INFINITY));
+            entry.0 += 1;
+            entry.1 = entry.1.max(change.at);
+        }
+    }
+    let mut ranked: Vec<(u16, (usize, f64))> = counts.into_iter().collect();
+    ranked.sort_by(|(_, (a, at_a)), (_, (b, at_b))| b.cmp(a).then(at_b.total_cmp(at_a)));
+    let mut times: Vec<AlarmTime> = ranked
+        .into_iter()
+        .take(rules.count)
+        .filter_map(|(minute, _)| alarm_time_at(minute, now_ms, tz))
+        .collect();
+    times.sort_by_key(|t| t.minute_of_day);
     times
 }
 
@@ -297,5 +356,44 @@ mod tests {
                 }
             }
         );
+    }
+
+    #[test]
+    fn learned_times_count_only_lately_and_offer_at_most_four() {
+        let rules = LearnRules::default();
+        let day = 86_400_000.0;
+        let now = at(15, 0);
+        let set = |minute: u16, at: f64, n: usize| -> Vec<AlarmChange> {
+            (0..n)
+                .map(|k| AlarmChange {
+                    id: format!("phone.{at}.{k}"),
+                    record_id: format!("a{minute}{k}"),
+                    parents: vec![],
+                    at,
+                    device: "phone".to_string(),
+                    edit: Edit::Set(AlarmEdit::MinuteOfDay(minute)),
+                })
+                .collect()
+        };
+        let changes: Vec<AlarmChange> = [
+            set(300, now - 100.0 * day, 9), // too long ago
+            set(360, now - day, 3),
+            set(420, now - day, 2),
+            set(480, now - day, 2),
+            set(540, now - 2.0 * day, 2),
+            set(600, now - day, 1),
+        ]
+        .concat();
+        let minutes: Vec<u16> = learned_times(
+            &changes,
+            "phone",
+            rules,
+            now,
+            &TimeZone::get(LONDON).unwrap(),
+        )
+        .into_iter()
+        .map(|t| t.minute_of_day)
+        .collect();
+        assert_eq!(minutes, vec![360, 420, 480, 540]);
     }
 }
