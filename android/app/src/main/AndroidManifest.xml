@@ -96,6 +96,10 @@
         </receiver>
 
         <receiver
+            android:name=".widget.WidgetClockReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".widget.AlarmsWidgetReceiver"
             android:exported="true">
             <intent-filter>

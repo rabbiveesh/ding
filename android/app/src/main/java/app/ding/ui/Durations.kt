@@ -7,13 +7,11 @@ import android.icu.util.MeasureUnit
 import android.text.format.DateUtils
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
-import app.ding.R
 import app.ding.core.RunningTimer
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.ceil
-import kotlin.math.roundToInt
 
 /** The timer's length as the phone's locale writes it, e.g. "1 hr, 30 min" in English. */
 fun formatDuration(secs: UInt): String {
@@ -57,14 +55,3 @@ fun formatTimeOfDay(minuteOfDay: UShort): String = formatTimeOfDay(LocalContext.
 /** An alarm's name, or its time for one without a name. */
 fun alarmTitle(context: Context, name: String?, minuteOfDay: UShort): String =
     name ?: formatTimeOfDay(context, minuteOfDay)
-
-/** A length of time roughly, as a countdown to an alarm reads: "45 min", "9 h". */
-fun roughly(context: Context, ms: Double): String {
-    val mins = (ms / 60_000).roundToInt().coerceAtLeast(1)
-    return if (mins < 60) {
-        context.resources.getQuantityString(R.plurals.minutes_rough, mins, mins)
-    } else {
-        val hours = (mins / 60.0).roundToInt()
-        context.resources.getQuantityString(R.plurals.hours_rough, hours, hours)
-    }
-}
