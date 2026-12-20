@@ -71,6 +71,14 @@
     <string name="list_separator_dot">" · "</string>
     <string name="in_time">in %1$s</string>
     <string name="today">Today</string>
+    <string name="say_it">Say it</string>
+    <string name="say_or_type">Say it, or type it</string>
+    <string name="listen">Listen</string>
+    <string name="listening">Listening…</string>
+    <string name="say_it_example">Try “wake 6:45 weekdays”, “in 20 min” or “pasta 9 minutes”.</string>
+    <string name="set_alarm">Set alarm</string>
+    <string name="length_minutes">Minutes</string>
+    <string name="time">Time</string>
     <string name="this_morning">This morning</string>
     <string name="tonight">Tonight</string>
     <string name="mode_timer">Timer</string>

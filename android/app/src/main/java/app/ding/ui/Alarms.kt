@@ -35,6 +35,7 @@ import app.ding.core.AlarmTime
 import app.ding.core.AlarmVersion
 import app.ding.core.DingException
 import app.ding.core.Kind
+import app.ding.core.SaidAlarm
 import app.ding.core.Set
 import app.ding.core.SetBook
 import app.ding.core.Sharing
@@ -148,6 +149,11 @@ class AlarmsViewModel(
 
     /** Names the alarm just set (a blank name: none). */
     fun nameJustSet(name: String) = changeJustSet { it.copy(name = name.trim().ifBlank { null }) }
+
+    /** Sets an alarm as understood from what the user said (and changed), shown as just set. */
+    fun setSaid(said: SaidAlarm) = edit {
+        _justSet.value = alarms.add(said.name, said.minuteOfDay, said.weekdays, said.setId, null).id
+    }
 
     /** Takes back the alarm just set. */
     fun undoJustSet() {

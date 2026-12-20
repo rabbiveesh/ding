@@ -29,6 +29,7 @@ import app.ding.ui.AlarmsViewModel
 import app.ding.ui.CantOpenScreen
 import app.ding.ui.DingTheme
 import app.ding.ui.NowScreen
+import app.ding.ui.SayItScreen
 import app.ding.ui.SetsScreen
 import app.ding.ui.SetsViewModel
 import app.ding.ui.SyncScreen
@@ -101,12 +102,19 @@ class MainActivity : ComponentActivity() {
                                 exitTransition = { ExitTransition.None }
                             ) {
                                 composable(Tab.NOW.route) {
-                                    NowScreen(timers, alarms, onOpenSync = { nav.navigate(SYNC) }, alarmPadAsked)
+                                    NowScreen(
+                                        timers,
+                                        alarms,
+                                        onOpenSync = { nav.navigate(SYNC) },
+                                        onSayIt = { nav.navigate(SAY_IT) },
+                                        alarmPadAsked = alarmPadAsked
+                                    )
                                 }
                                 composable(Tab.SETS.route) {
                                     SetsScreen(sets, timers, alarms, onShowNow = { goTo(Tab.NOW) })
                                 }
                                 composable(SYNC) { SyncScreen(onBack = { nav.popBackStack() }) }
+                                composable(SAY_IT) { SayItScreen(timers, alarms, onDone = { nav.popBackStack() }) }
                             }
                         }
                     }
@@ -134,6 +142,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val SYNC = "sync"
+        private const val SAY_IT = "say-it"
 
         /** Opens the app to make a new alarm. */
         const val NEW_ALARM = "app.ding.action.NEW_ALARM"

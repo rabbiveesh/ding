@@ -82,6 +82,45 @@ class ScreensTest {
         assertEquals(emptyList<Any>(), phone.alarms.alarms())
     }
 
+    private fun showSayIt() {
+        // The phone's recognizer may start listening at once; let it, without a permission prompt.
+        InstrumentationRegistry.getInstrumentation().uiAutomation
+            .grantRuntimePermission(context.packageName, android.Manifest.permission.RECORD_AUDIO)
+        val timers = phone.timersModel()
+        val alarms = phone.alarmsModel()
+        compose.setContent { DingTheme { SayItScreen(timers, alarms, onDone = {}) } }
+    }
+
+    @Test
+    fun saying_pasta_nine_minutes_starts_a_nine_minute_timer_called_pasta() {
+        showSayIt()
+        compose.onNodeWithText(context.getString(R.string.say_or_type)).performTextReplacement("pasta 9 minutes")
+
+        compose.onNodeWithText("Pasta").assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.start_timer)).performClick()
+
+        val started = phone.running.running().single()
+        assertEquals("Pasta", started.name)
+        assertEquals(540u, started.durationSecs)
+    }
+
+    @Test
+    fun saying_wake_six_forty_five_weekdays_sets_a_weekday_alarm() {
+        showSayIt()
+        compose.onNodeWithText(context.getString(R.string.say_or_type)).performTextReplacement("wake 6:45 weekdays")
+
+        val sixFortyFive = (6 * 60 + 45).toUShort()
+        compose.onNodeWithText(formatTimeOfDay(context, sixFortyFive)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.set_alarm)).performClick()
+
+        val set = phone.alarms.alarms().single().alarm
+        assertEquals(sixFortyFive, set.minuteOfDay)
+        assertEquals(
+            listOf(Weekday.MONDAY, Weekday.TUESDAY, Weekday.WEDNESDAY, Weekday.THURSDAY, Weekday.FRIDAY),
+            set.weekdays
+        )
+    }
+
     @Test
     fun an_alarm_can_be_named_on_the_pad_before_it_is_set_and_renamed_on_its_card() {
         val timers = phone.timersModel()

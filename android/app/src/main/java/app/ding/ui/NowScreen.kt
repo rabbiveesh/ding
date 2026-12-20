@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -73,7 +74,13 @@ private const val MAX_DIGITS = 3
  * number pad, where typing a number and Start runs a one-off timer.
  */
 @Composable
-fun NowScreen(viewModel: TimersViewModel, alarms: AlarmsViewModel, onOpenSync: () -> Unit, alarmPadAsked: Int = 0) {
+fun NowScreen(
+    viewModel: TimersViewModel,
+    alarms: AlarmsViewModel,
+    onOpenSync: () -> Unit,
+    onSayIt: () -> Unit = {},
+    alarmPadAsked: Int = 0
+) {
     val running by viewModel.running.collectAsStateWithLifecycle()
     val waiting by viewModel.waiting.collectAsStateWithLifecycle()
     val recents by viewModel.recents.collectAsStateWithLifecycle()
@@ -164,7 +171,8 @@ fun NowScreen(viewModel: TimersViewModel, alarms: AlarmsViewModel, onOpenSync: (
             onSetAlarm = { time, name ->
                 alarms.setFromPad(time, name)
                 padTapped = false
-            }
+            },
+            onSayIt = onSayIt
         )
     }
     naming?.let { (recent, setId) ->
@@ -359,7 +367,8 @@ private fun NumberPad(
     onOpen: () -> Unit,
     onClose: (() -> Unit)?,
     onStart: (name: String, minutes: UInt) -> Unit,
-    onSetAlarm: (AlarmTime, name: String) -> Unit
+    onSetAlarm: (AlarmTime, name: String) -> Unit,
+    onSayIt: () -> Unit
 ) {
     var digits by rememberSaveable { mutableStateOf("") }
     val context = LocalContext.current
@@ -409,6 +418,9 @@ private fun NumberPad(
         ) {
             if (open && !naming) {
                 TextButton(onClick = { naming = true }) { Text(stringResource(R.string.add_name)) }
+            }
+            IconButton(onClick = onSayIt) {
+                Icon(painterResource(R.drawable.ic_mic), contentDescription = stringResource(R.string.say_it))
             }
         }
         AnimatedVisibility(open) {
@@ -505,12 +517,16 @@ private fun MinutesField(
         verticalAlignment = Alignment.CenterVertically
     ) {
         BigNumber(shown, BigNumbers.typed, if (empty) colors.outline else colors.onSurface)
-        Text(
-            unit.orEmpty(),
-            style = MaterialTheme.typography.titleLarge,
-            color = colors.onSurfaceVariant,
-            modifier = Modifier.padding(start = 8.dp).weight(1f)
-        )
+        if (unit != null) {
+            Text(
+                unit,
+                style = MaterialTheme.typography.titleLarge,
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.padding(start = 8.dp).weight(1f)
+            )
+        } else {
+            Spacer(Modifier.weight(1f))
+        }
         end()
     }
 }

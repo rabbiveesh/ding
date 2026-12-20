@@ -13,6 +13,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -73,6 +74,19 @@ class NothingCutOffTest {
         val alarms = phone.alarmsModel()
         alarms.setFromPad(alarmTimes("730", phone.now(), phoneTimeZone()).first(), LONG_NAME)
         show { NowScreen(timers, alarms, onOpenSync = {}) }
+        assertNothingCutOff()
+    }
+
+    @Test
+    fun say_it_with_an_alarm_understood() {
+        InstrumentationRegistry.getInstrumentation().uiAutomation
+            .grantRuntimePermission(context.packageName, android.Manifest.permission.RECORD_AUDIO)
+        phone.sets.addSet(LONG_NAME, Sound.PhoneAlarm, Vibration.STANDARD, phone.now())
+        val timers = phone.timersModel()
+        val alarms = phone.alarmsModel()
+        show { SayItScreen(timers, alarms, onDone = {}) }
+        compose.onNodeWithText(context.getString(R.string.say_or_type))
+            .performTextReplacement("gym 6:30 am sunday to thursday")
         assertNothingCutOff()
     }
 
