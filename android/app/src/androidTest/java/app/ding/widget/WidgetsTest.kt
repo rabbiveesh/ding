@@ -66,7 +66,7 @@ class WidgetsTest {
         val now = phone.now()
         provideComposable { AlarmsContent(shown, now) }
 
-        onNode(hasText(formatTimeOfDay(seven))).assertExists()
+        onNode(hasText(formatTimeOfDay(context, seven))).assertExists()
         onNode(hasText(context.getString(R.string.skip_once))).assertExists()
     }
 

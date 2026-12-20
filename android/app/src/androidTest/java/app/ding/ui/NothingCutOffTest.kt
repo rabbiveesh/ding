@@ -71,7 +71,7 @@ class NothingCutOffTest {
         phone.sets.addSet(LONG_NAME, Sound.PhoneAlarm, Vibration.STANDARD, phone.now())
         val timers = phone.timersModel()
         val alarms = phone.alarmsModel()
-        alarms.setFromPad(alarmTimes("730", phone.now(), phoneTimeZone(), false).first())
+        alarms.setFromPad(alarmTimes("730", phone.now(), phoneTimeZone()).first(), LONG_NAME)
         show { NowScreen(timers, alarms, onOpenSync = {}) }
         assertNothingCutOff()
     }

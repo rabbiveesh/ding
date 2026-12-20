@@ -18,9 +18,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -116,8 +122,10 @@ fun AlarmSetCard(
     onUndo: () -> Unit,
     onRepeat: (List<Weekday>) -> Unit,
     onKeepIn: (String?) -> Unit,
+    onName: (String) -> Unit,
     onClose: () -> Unit
 ) {
+    var naming by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     val alarm = onPhone.alarm
@@ -142,6 +150,10 @@ fun AlarmSetCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 BigNumber(formatTimeOfDay(alarm.minuteOfDay), BigNumbers.clock, colors.onSurface)
                 TextButton(onClick = onUndo) { Text(stringResource(R.string.undo)) }
+            }
+            alarm.name?.let { Text(it, style = MaterialTheme.typography.titleMedium) }
+            TextButton(onClick = { naming = true }) {
+                Text(stringResource(if (alarm.name == null) R.string.name_it else R.string.rename))
             }
             Text(whenText, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
             Text(stringResource(R.string.repeat_it), style = MaterialTheme.typography.titleSmall)
@@ -179,6 +191,28 @@ fun AlarmSetCard(
                 tint = colors.onSurfaceVariant
             )
         }
+    }
+    if (naming) {
+        var typed by rememberSaveable { mutableStateOf(alarm.name.orEmpty()) }
+        DingDialog(
+            onDismissRequest = { naming = false },
+            title = stringResource(R.string.name_it),
+            content = {
+                OutlinedTextField(
+                    value = typed,
+                    onValueChange = { typed = it },
+                    label = { Text(stringResource(R.string.timer_name_optional)) },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onName(typed)
+                    naming = false
+                }) { Text(stringResource(R.string.done)) }
+            },
+            dismissButton = { TextButton(onClick = { naming = false }) { Text(stringResource(R.string.cancel)) } }
+        )
     }
 }
 

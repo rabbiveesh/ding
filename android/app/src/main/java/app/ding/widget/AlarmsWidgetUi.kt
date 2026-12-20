@@ -95,7 +95,7 @@ fun AlarmsContent(shown: AlarmsWidget, nowMs: Double) {
             val ink = if (next.skipped) Muted else Paper
             Column(GlanceModifier.defaultWeight().fillMaxWidth().clickable(actionStartActivity<MainActivity>())) {
                 Text(
-                    formatTimeOfDay(next.alarm.alarm.minuteOfDay),
+                    formatTimeOfDay(context, next.alarm.alarm.minuteOfDay),
                     style = text(ink, if (wide) 44.sp else 24.sp, bold = true, mono = true),
                     maxLines = 1
                 )
@@ -124,7 +124,7 @@ fun AlarmsContent(shown: AlarmsWidget, nowMs: Double) {
                         Text(
                             context.getString(
                                 R.string.then_ring,
-                                formatTimeOfDay(then.minuteOfDay),
+                                formatTimeOfDay(context, then.minuteOfDay),
                                 dayWord(context, then.day)
                             ),
                             style = text(Muted, 12.sp),
