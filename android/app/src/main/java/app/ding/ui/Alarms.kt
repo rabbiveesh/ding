@@ -67,10 +67,10 @@ class AlarmsViewModel(
     /** Every alarm, with whether and when it rings on this phone. */
     val list: StateFlow<List<AlarmOnPhone>> = _list.asStateFlow()
 
-    private val _learned = MutableStateFlow(alarms.learnedTimes())
+    private val _learnedTimes = MutableStateFlow(alarms.learnedTimes())
 
     /** The times alarms were set for most often lately: one-tap picks on the pad. */
-    val learnedTimes: StateFlow<List<AlarmTime>> = _learned.asStateFlow()
+    val learnedTimes: StateFlow<List<AlarmTime>> = _learnedTimes.asStateFlow()
 
     private val _sets = MutableStateFlow(setBook.sets())
     val sets: StateFlow<List<Set>> = _sets.asStateFlow()
@@ -105,7 +105,7 @@ class AlarmsViewModel(
     /** Reads again: next rings move on as time passes, and sets change on their screen. */
     fun refresh() {
         _list.value = alarms.alarms()
-        _learned.value = alarms.learnedTimes()
+        _learnedTimes.value = alarms.learnedTimes()
         _sets.value = setBook.sets()
         _clashes.value = alarms.clashes()
         _deletedWhileEdited.value = alarms.deletedWhileEdited()
