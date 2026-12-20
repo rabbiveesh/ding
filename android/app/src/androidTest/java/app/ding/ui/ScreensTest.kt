@@ -156,6 +156,22 @@ class ScreensTest {
     }
 
     @Test
+    fun a_time_alarms_were_set_for_before_is_a_one_tap_pick_in_alarm_mode() {
+        val sixForty = (6 * 60 + 40).toUShort()
+        val before = phone.alarms.add(null, sixForty, emptyList(), null, null)
+        phone.alarms.delete(before.id)
+        val timers = phone.timersModel()
+        val alarms = phone.alarmsModel()
+        compose.setContent { DingTheme { NowScreen(timers, alarms, onOpenSync = {}) } }
+
+        compose.onNodeWithText(context.getString(R.string.mode_alarm)).performClick()
+        compose.onNodeWithText(formatTimeOfDay(context, sixForty)).performClick()
+
+        assertEquals(sixForty, phone.alarms.alarms().single().alarm.minuteOfDay)
+        compose.onNodeWithText(context.getString(R.string.alarm_set).uppercase()).assertIsDisplayed()
+    }
+
+    @Test
     fun an_alarm_can_be_named_on_the_pad_before_it_is_set_and_renamed_on_its_card() {
         val timers = phone.timersModel()
         val alarms = phone.alarmsModel()

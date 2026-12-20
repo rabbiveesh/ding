@@ -37,6 +37,9 @@ class PhoneAlarms(private val book: AlarmBook, private val rings: Rings) {
     /** The alarm rings at its next time after all. */
     fun undoSkip(id: String) = changing { book.undoSkip(id, now()) }
 
+    /** The times this phone set alarms for most often lately, as one-tap picks. */
+    fun learnedTimes() = book.learnedTimes(now(), phoneTimeZone())
+
     /** What the alarms widget shows now. */
     fun widget(): AlarmsWidget = book.alarmsWidget(now(), phoneTimeZone())
 
