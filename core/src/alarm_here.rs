@@ -200,6 +200,7 @@ mod tests {
             sound: None,
             armed_at_ms: 0.0,
             skipped_on: None,
+            on_day: None,
         }
     }
 

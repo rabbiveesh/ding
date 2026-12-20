@@ -5,7 +5,7 @@ use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use jiff::Timestamp;
 
-use crate::alarms::{next_ring, Alarm};
+use crate::alarms::{next_ring, Alarm, Day};
 use crate::runs::Weekday;
 
 /// Which day a ring is, as people say it.
@@ -18,9 +18,13 @@ pub enum RingDay {
     /// Today, in the evening (from 18:00).
     Tonight,
     Tomorrow,
-    /// Later this week (or the next): by its weekday.
+    /// Within the coming week: by its weekday.
     On {
         weekday: Weekday,
+    },
+    /// A week or more away: by its date.
+    OnDate {
+        day: Day,
     },
 }
 
@@ -51,9 +55,13 @@ pub fn ring_day(ring_ms: f64, now_ms: f64, tz: &TimeZone) -> RingDay {
         }
     } else if today.tomorrow().ok() == Some(day) {
         RingDay::Tomorrow
-    } else {
+    } else if (day - today).get_days() < 7 {
         RingDay::On {
             weekday: Weekday::from(day.weekday()),
+        }
+    } else {
+        RingDay::OnDate {
+            day: Day::from(day),
         }
     }
 }
@@ -83,6 +91,22 @@ pub fn repeat_days(repeat: Repeat) -> Vec<Weekday> {
         Repeat::EveryDay => Weekday::all(),
         Repeat::SunToThu => vec![Monday, Tuesday, Wednesday, Thursday, Sunday],
     }
+}
+
+/// Which day a one-time alarm at `minute_of_day` on `day` rings, seen from `now_ms` in the
+/// time zone named `time_zone` ("Tomorrow", "Fri", "24 Dec").
+#[uniffi::export]
+pub fn ring_day_on(day: Day, minute_of_day: u16, now_ms: f64, time_zone: String) -> RingDay {
+    let tz = TimeZone::get(&time_zone).unwrap_or_else(|_| TimeZone::system());
+    let at = Date::new(day.year, day.month as i8, day.day as i8)
+        .ok()
+        .and_then(|date| {
+            date.at((minute_of_day / 60) as i8, (minute_of_day % 60) as i8, 0, 0)
+                .to_zoned_datetime(tz.clone())
+                .ok()
+        })
+        .map_or(now_ms, |at| at.timestamp().as_millisecond() as f64);
+    ring_day(at, now_ms, &tz)
 }
 
 /// One time of day a typed number can mean, for a one-time alarm set now.
@@ -132,6 +156,7 @@ pub fn alarm_times(digits: String, now_ms: f64, time_zone: String) -> Vec<AlarmT
                 sound: None,
                 armed_at_ms: now_ms,
                 skipped_on: None,
+                on_day: None,
             };
             let ring_ms = next_ring(&once, now_ms, now_ms, &tz)?;
             Some(AlarmTime {
@@ -252,6 +277,24 @@ mod tests {
             ),
             RingDay::On {
                 weekday: Weekday::Sunday
+            }
+        );
+    }
+
+    #[test]
+    fn a_ring_a_week_or_more_away_is_named_by_its_date() {
+        assert_eq!(
+            ring_day(
+                at(9, 0) + 14.0 * 86_400_000.0,
+                at(9, 0),
+                &TimeZone::get(LONDON).unwrap()
+            ),
+            RingDay::OnDate {
+                day: Day {
+                    year: 2026,
+                    month: 12,
+                    day: 24
+                }
             }
         );
     }

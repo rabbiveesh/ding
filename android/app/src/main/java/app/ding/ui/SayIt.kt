@@ -65,6 +65,7 @@ import app.ding.core.SaidAlarm
 import app.ding.core.SaidTimer
 import app.ding.core.Set
 import app.ding.core.Weekday
+import app.ding.core.ringDayOn
 import app.ding.core.understand
 import app.ding.running.phoneTimeZone
 
@@ -184,13 +185,18 @@ fun SayItScreen(timers: TimersViewModel, alarms: AlarmsViewModel, onDone: () -> 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun AlarmPieces(alarm: SaidAlarm, sets: List<Set>, onChange: (SaidAlarm) -> Unit) {
+    val context = LocalContext.current
     var pickingTime by remember { mutableStateOf(false) }
     var pickingDays by remember { mutableStateOf(false) }
     var naming by remember { mutableStateOf(false) }
     var pickingSet by remember { mutableStateOf(false) }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         AssistChip(onClick = { pickingTime = true }, label = { Text(formatTimeOfDay(alarm.minuteOfDay)) })
-        AssistChip(onClick = { pickingDays = !pickingDays }, label = { Text(days(alarm.weekdays)) })
+        val day = alarm.onDay?.takeIf { alarm.weekdays.isEmpty() }
+        val daysLabel = day?.let {
+            dayWord(context, ringDayOn(it, alarm.minuteOfDay, System.currentTimeMillis().toDouble(), phoneTimeZone()))
+        } ?: days(alarm.weekdays)
+        AssistChip(onClick = { pickingDays = !pickingDays }, label = { Text(daysLabel) })
         AssistChip(onClick = { naming = true }, label = { Text(alarm.name ?: stringResource(R.string.add_name)) })
         Box {
             AssistChip(
@@ -218,7 +224,14 @@ private fun AlarmPieces(alarm: SaidAlarm, sets: List<Set>, onChange: (SaidAlarm)
                     selected = on,
                     onClick = {
                         val changed = if (on) alarm.weekdays - day else alarm.weekdays + day
-                        onChange(alarm.copy(weekdays = changed.sortedBy { it.ordinal }))
+                        onChange(
+                            alarm.copy(
+                                weekdays = changed.sortedBy {
+                                    it.ordinal
+                                },
+                                onDay = if (changed.isEmpty()) alarm.onDay else null
+                            )
+                        )
                     },
                     label = { Text(shortDayName(day)) }
                 )
@@ -226,7 +239,6 @@ private fun AlarmPieces(alarm: SaidAlarm, sets: List<Set>, onChange: (SaidAlarm)
         }
     }
     if (pickingTime) {
-        val context = LocalContext.current
         val minute = alarm.minuteOfDay.toInt()
         val state = rememberTimePickerState(minute / 60, minute % 60, DateFormat.is24HourFormat(context))
         DingDialog(

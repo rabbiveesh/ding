@@ -13,6 +13,7 @@ use crate::alarm_here::{
 use crate::alarms::{
     alarm_clashes, alarm_edits, alarms, alarms_deleted_while_edited, checked, goes_after_ringing,
     next_ring, skip_edits, skipped_ring, unskip_edits, Alarm, AlarmClash, AlarmEdit, AlarmError,
+    Day,
 };
 use crate::error::DingError;
 use crate::log::{edits_of, Log};
@@ -141,13 +142,15 @@ impl AlarmBook {
             .collect()
     }
 
-    /// Saves a new alarm. This phone, having made it, rings for it.
+    /// Saves a new alarm. This phone, having made it, rings for it. `on_day` is the day a
+    /// one-time alarm rings on, if it was given one ("next Friday").
     #[allow(clippy::too_many_arguments)]
     pub fn add_alarm(
         &self,
         name: Option<String>,
         minute_of_day: u16,
         weekdays: Vec<Weekday>,
+        on_day: Option<Day>,
         set_id: Option<String>,
         sound: Option<Sound>,
         at_ms: f64,
@@ -161,6 +164,7 @@ impl AlarmBook {
             sound,
             armed_at_ms: at_ms,
             skipped_on: None,
+            on_day,
         })?;
         // This phone's part first: if the alarm itself then fails to save, what is left
         // is state for an alarm that doesn't exist, which nothing reads.
@@ -394,6 +398,7 @@ mod tests {
                 Some("Wake".to_string()),
                 7 * 60,
                 Weekday::all(),
+                None,
                 set_id,
                 None,
                 0.0,
@@ -549,7 +554,7 @@ mod tests {
     fn a_one_time_alarm_in_no_set_deletes_itself_once_dismissed_but_one_in_a_set_stays() {
         let (sets, alarms) = open(Arc::new(MemoryStore::default()), "phone");
         let once = alarms
-            .add_alarm(None, 7 * 60, vec![], None, None, 0.0)
+            .add_alarm(None, 7 * 60, vec![], None, None, None, 0.0)
             .unwrap();
         let mornings = sets
             .add_set(
@@ -560,7 +565,7 @@ mod tests {
             )
             .unwrap();
         let kept = alarms
-            .add_alarm(None, 7 * 60, vec![], Some(mornings.id), None, 0.0)
+            .add_alarm(None, 7 * 60, vec![], None, Some(mornings.id), None, 0.0)
             .unwrap();
         alarms.dismiss(once.id.clone(), SEVEN + MINUTE).unwrap();
         alarms.dismiss(kept.id.clone(), SEVEN + MINUTE).unwrap();
@@ -576,7 +581,7 @@ mod tests {
     fn a_one_time_alarm_missed_while_the_phone_was_off_goes_too() {
         let (_, alarms) = open(Arc::new(MemoryStore::default()), "phone");
         alarms
-            .add_alarm(None, 7 * 60, vec![], None, None, 0.0)
+            .add_alarm(None, 7 * 60, vec![], None, None, None, 0.0)
             .unwrap();
         alarms
             .skip_missed(SEVEN + 60.0 * MINUTE, UTC.to_string())

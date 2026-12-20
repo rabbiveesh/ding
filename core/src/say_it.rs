@@ -4,10 +4,12 @@
 //! that could be either half of the day, the set named, and what's left over as the name.
 
 use interim::{parse_date_string, Dialect};
+use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use jiff::{Span, Timestamp, Unit};
 
 use crate::alarm_times::alarm_times;
+use crate::alarms::Day;
 use crate::runs::Weekday;
 use crate::sets::Set;
 
@@ -17,6 +19,8 @@ pub struct SaidAlarm {
     pub minute_of_day: u16,
     /// The days it repeats on, Monday first; none means once.
     pub weekdays: Vec<Weekday>,
+    /// For one that rings once, the day it was said to ring on ("tomorrow", "friday").
+    pub on_day: Option<Day>,
     pub name: Option<String>,
     pub set_id: Option<String>,
 }
@@ -57,7 +61,8 @@ pub fn understand(text: String, now_ms: f64, time_zone: String, sets: Vec<Set>) 
     let tz = TimeZone::get(&time_zone).unwrap_or_else(|_| TimeZone::system());
     let mut words = words(&text);
     let set_id = take_set(&mut words, &sets);
-    let mut weekdays = take_days(&mut words);
+    let (weekdays, once_on) = take_days(&mut words);
+    let said_day = take_day_word(&mut words);
 
     if let Some(secs) = take_in_duration(&mut words) {
         let at = now_ms + f64::from(secs) * 1000.0;
@@ -65,6 +70,7 @@ pub fn understand(text: String, now_ms: f64, time_zone: String, sets: Vec<Set>) 
             alarm: SaidAlarm {
                 minute_of_day: minute_of_day(at, &tz).unwrap_or(0),
                 weekdays,
+                on_day: None,
                 name: name_of(&words),
                 set_id,
             },
@@ -79,22 +85,81 @@ pub fn understand(text: String, now_ms: f64, time_zone: String, sets: Vec<Set>) 
         };
     }
     let half = half_of_day(&mut words, !weekdays.is_empty());
-    let Some((minute_of_day, day)) = take_time(&mut words, half, now_ms, &time_zone, &tz) else {
+    let Some((minute_of_day, read_date)) = take_time(&mut words, half, now_ms, &time_zone, &tz)
+    else {
         return Said::NotUnderstood;
     };
-    if weekdays.is_empty() {
-        weekdays.extend(day);
-    }
-    weekdays.sort();
-    weekdays.dedup();
+    let on_day = if weekdays.is_empty() {
+        let today = local_today(now_ms, &tz);
+        let date = read_date
+            .or_else(|| {
+                once_on
+                    .and_then(|day| today.and_then(|t| coming(t, day, minute_of_day, now_ms, &tz)))
+            })
+            .or_else(|| {
+                let today = today?;
+                let offset = said_day?;
+                today.checked_add(jiff::Span::new().days(offset)).ok()
+            });
+        date.filter(|&d| rings_after(d, minute_of_day, now_ms, &tz))
+            .map(Day::from)
+    } else {
+        None
+    };
     Said::Alarm {
         alarm: SaidAlarm {
             minute_of_day,
             weekdays,
+            on_day,
             name: name_of(&words),
             set_id,
         },
     }
+}
+
+fn local_today(now_ms: f64, tz: &TimeZone) -> Option<Date> {
+    Some(
+        Timestamp::from_millisecond(now_ms as i64)
+            .ok()?
+            .to_zoned_datetime(tz.clone())
+            .date(),
+    )
+}
+
+/// Whether `minute_of_day` on `date` is still to come at `now_ms`.
+fn rings_after(date: Date, minute_of_day: u16, now_ms: f64, tz: &TimeZone) -> bool {
+    date.at((minute_of_day / 60) as i8, (minute_of_day % 60) as i8, 0, 0)
+        .to_zoned_datetime(tz.clone())
+        .is_ok_and(|at| at.timestamp().as_millisecond() as f64 > now_ms)
+}
+
+/// The coming `weekday` from `today` on whose `minute_of_day` is still to come.
+fn coming(
+    today: Date,
+    weekday: Weekday,
+    minute_of_day: u16,
+    now_ms: f64,
+    tz: &TimeZone,
+) -> Option<Date> {
+    (0..=7)
+        .filter_map(|n| today.checked_add(jiff::Span::new().days(n)).ok())
+        .find(|&d| {
+            Weekday::from(d.weekday()) == weekday && rings_after(d, minute_of_day, now_ms, tz)
+        })
+}
+
+/// "today", "tonight" (0) or "tomorrow" (1) days from today, taken out of the words ("tonight"
+/// stays, for the half of the day).
+fn take_day_word(words: &mut Vec<String>) -> Option<i64> {
+    let day = if words.iter().any(|w| w == "tomorrow") {
+        Some(1)
+    } else if words.iter().any(|w| w == "today" || w == "tonight") {
+        Some(0)
+    } else {
+        None
+    };
+    words.retain(|w| w != "today" && w != "tomorrow");
+    day
 }
 
 /// The sentence as lowercase words, punctuation gone except within times ("6:45", "6.45").
@@ -182,8 +247,10 @@ fn weekday(word: &str) -> Option<Weekday> {
     .map(|(day, _)| day)
 }
 
-/// The days the sentence says the alarm repeats on, taken out of the words.
-fn take_days(words: &mut Vec<String>) -> Vec<Weekday> {
+/// The days the sentence says the alarm repeats on ("weekdays", "every monday", "mondays"),
+/// and a day named once ("friday", "next friday") for an alarm that rings once that day,
+/// taken out of the words.
+fn take_days(words: &mut Vec<String>) -> (Vec<Weekday>, Option<Weekday>) {
     use Weekday::*;
     let work_week = vec![Monday, Tuesday, Wednesday, Thursday, Friday];
     let phrases: Vec<(&str, Vec<Weekday>)> = vec![
@@ -222,18 +289,30 @@ fn take_days(words: &mut Vec<String>) -> Vec<Weekday> {
             i += 1;
         }
     }
-    // "every monday", "mondays", "monday".
-    words.retain(|word| match weekday(word) {
-        Some(day) => {
+    // "every monday" and "mondays" repeat; "monday" and "next monday" are once.
+    let mut once = None;
+    let mut i = 0;
+    while i < words.len() {
+        let Some(day) = weekday(&words[i]) else {
+            i += 1;
+            continue;
+        };
+        let every = i > 0 && words[i - 1] == "every";
+        let plural = words[i].ends_with('s') && weekday(words[i].trim_end_matches('s')).is_some();
+        if every || plural {
             days.push(day);
-            false
+        } else {
+            once = Some(day);
         }
-        None => true,
-    });
-    words.retain(|w| w != "every");
+        words.remove(i);
+        if every {
+            words.remove(i - 1);
+            i -= 1;
+        }
+    }
     days.sort();
     days.dedup();
-    days
+    (days, once)
 }
 
 /// Which half of the day the sentence means, if it says so: "wake" and "morning" are the
@@ -281,15 +360,15 @@ fn length_secs(text: &str) -> Option<u32> {
         .then_some(secs.round() as u32)
 }
 
-/// The time of day the sentence names (and the weekday, if it names a day further off than
-/// tomorrow), taken out of the words.
+/// The time of day the sentence names (and the date, if the date library read one), taken
+/// out of the words.
 fn take_time(
     words: &mut Vec<String>,
     half: Option<bool>,
     now_ms: f64,
     time_zone: &str,
     tz: &TimeZone,
-) -> Option<(u16, Option<Weekday>)> {
+) -> Option<(u16, Option<Date>)> {
     if let Some(found) = take_spoken_time(words, half, now_ms, time_zone) {
         return Some((found, None));
     }
@@ -307,15 +386,23 @@ fn take_time(
             Some((
                 i,
                 j,
-                parse_date_string(&words[i..j].join(" "), now.clone(), Dialect::Us).ok()?,
+                parse_date_string(&date_text(&words[i..j]), now.clone(), Dialect::Us).ok()?,
             ))
         })
         .max_by_key(|(i, j, _)| (j - i, std::cmp::Reverse(*i)))?;
     words.drain(start..end);
     let minute = at.hour() as u16 * 60 + at.minute() as u16;
-    let days_off = (at.date() - now.date()).get_days();
-    let day = (days_off > 1).then(|| Weekday::from(at.date().weekday()));
-    Some((minute, day))
+    Some((minute, Some(at.date())))
+}
+
+/// Words for the date library, without the little words it doesn't take ("december 24 at 7pm").
+fn date_text(words: &[String]) -> String {
+    words
+        .iter()
+        .filter(|w| !["at", "on", "the"].contains(&w.as_str()))
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// A time said plainly: "6", "6:45", "645", "7pm", "7 pm", "noon", "midnight". Without am or
@@ -410,10 +497,30 @@ mod tests {
     }
 
     fn alarm(minute_of_day: u16, weekdays: Vec<Weekday>, name: Option<&str>) -> Said {
+        on(minute_of_day, weekdays, None, name)
+    }
+
+    /// An alarm on day `d` of December 2026 (today is Thursday the 10th).
+    fn dated(minute_of_day: u16, d: u8, name: Option<&str>) -> Said {
+        let day = Day {
+            year: 2026,
+            month: 12,
+            day: d,
+        };
+        on(minute_of_day, vec![], Some(day), name)
+    }
+
+    fn on(
+        minute_of_day: u16,
+        weekdays: Vec<Weekday>,
+        on_day: Option<Day>,
+        name: Option<&str>,
+    ) -> Said {
         Said::Alarm {
             alarm: SaidAlarm {
                 minute_of_day,
                 weekdays,
+                on_day,
                 name: name.map(str::to_string),
                 set_id: None,
             },
@@ -443,11 +550,13 @@ mod tests {
     }
 
     #[test]
-    fn six_sunday_rings_on_sundays() {
+    fn six_sunday_rings_once_on_the_coming_sunday_but_sundays_repeat() {
+        // Said on Thursday 10 December at 15:00: Sunday is the 13th.
+        assert_eq!(said("6am sunday"), dated(6 * 60, 13, None));
+        assert_eq!(said("6 sunday evening"), dated(18 * 60, 13, None));
         // An alarm that repeats is taken to be in the morning unless said otherwise.
-        assert_eq!(said("6 sunday"), alarm(6 * 60, vec![Sunday], None));
-        assert_eq!(said("6 sunday evening"), alarm(18 * 60, vec![Sunday], None));
-        assert_eq!(said("6am sunday"), alarm(6 * 60, vec![Sunday], None));
+        assert_eq!(said("6 sundays"), alarm(6 * 60, vec![Sunday], None));
+        assert_eq!(said("every sunday at 6"), alarm(6 * 60, vec![Sunday], None));
     }
 
     #[test]
@@ -479,9 +588,9 @@ mod tests {
 
     #[test]
     fn a_richer_sentence_is_read_by_the_date_library() {
-        assert_eq!(said("tomorrow 7am"), alarm(7 * 60, vec![], None));
-        // Further off than tomorrow: on that weekday.
-        assert_eq!(said("next friday 8pm"), alarm(20 * 60, vec![Friday], None));
+        assert_eq!(said("tomorrow 7am"), dated(7 * 60, 11, None));
+        assert_eq!(said("next friday 8pm"), dated(20 * 60, 11, None));
+        assert_eq!(said("december 24 at 7pm"), dated(19 * 60, 24, None));
     }
 
     #[test]
@@ -499,6 +608,7 @@ mod tests {
                 alarm: SaidAlarm {
                     minute_of_day: 6 * 60 + 30,
                     weekdays: vec![Monday, Tuesday, Wednesday, Thursday, Sunday],
+                    on_day: None,
                     name: Some("Gym".to_string()),
                     set_id: Some("s1".to_string()),
                 }
@@ -524,18 +634,11 @@ mod tests {
             "tomorrow at 6:40 am",
             "tomorrow at 6:40am",
             "at 6:40 a.m. tomorrow",
-            "6:40 o'clock a.m.",
         ] {
-            assert_eq!(
-                said(sentence),
-                alarm(6 * 60 + 40, vec![], None),
-                "{sentence}"
-            );
+            assert_eq!(said(sentence), dated(6 * 60 + 40, 11, None), "{sentence}");
         }
-        assert_eq!(said("tonight at 9 p.m."), alarm(21 * 60, vec![], None));
-        assert_eq!(
-            said("gym tomorrow at 7pm"),
-            alarm(19 * 60, vec![], Some("Gym"))
-        );
+        assert_eq!(said("6:40 o'clock a.m."), alarm(6 * 60 + 40, vec![], None));
+        assert_eq!(said("tonight at 9 p.m."), dated(21 * 60, 10, None));
+        assert_eq!(said("gym tomorrow at 7pm"), dated(19 * 60, 11, Some("Gym")));
     }
 }

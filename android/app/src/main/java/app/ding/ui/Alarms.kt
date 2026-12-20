@@ -152,7 +152,7 @@ class AlarmsViewModel(
 
     /** Sets an alarm as understood from what the user said (and changed), shown as just set. */
     fun setSaid(said: SaidAlarm) = edit {
-        _justSet.value = alarms.add(said.name, said.minuteOfDay, said.weekdays, said.setId, null).id
+        _justSet.value = alarms.add(said.name, said.minuteOfDay, said.weekdays, said.setId, null, said.onDay).id
     }
 
     /** Takes back the alarm just set. */
