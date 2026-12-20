@@ -247,12 +247,14 @@ private fun Running(timer: RunningTimer, onAddMinute: () -> Unit, onStop: () -> 
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(
+                shape = MaterialTheme.shapes.small,
                 onClick = onAddMinute,
                 modifier = Modifier.weight(1f).heightIn(min = 52.dp),
                 border = BorderStroke(1.dp, if (ringing) colors.onPrimary else colors.outline),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = ink)
             ) { Text(stringResource(R.string.add_minute)) }
             Button(
+                shape = MaterialTheme.shapes.small,
                 onClick = onStop,
                 modifier = Modifier.weight(1f).heightIn(min = 52.dp),
                 colors = ButtonDefaults.buttonColors(
@@ -332,12 +334,14 @@ private fun KeepSuggestion(recent: Recent, sets: List<Set>, onKeep: (setId: Stri
             ) {
                 sets.forEach { set ->
                     OutlinedButton(
+                        shape = MaterialTheme.shapes.small,
                         onClick = { onKeep(set.id) },
                         border = BorderStroke(1.dp, setColor(set.id)),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.onSurface)
                     ) { Text(set.name, maxLines = 1, softWrap = false) }
                 }
                 OutlinedButton(
+                    shape = MaterialTheme.shapes.small,
                     onClick = { onKeep(null) },
                     border = BorderStroke(1.dp, colors.outline),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.onSurface)
@@ -485,6 +489,7 @@ private fun NumberPad(
                     }
                 } else {
                     Button(
+                        shape = MaterialTheme.shapes.small,
                         onClick = { minutes?.let(start) },
                         enabled = minutes != null,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)
@@ -544,6 +549,7 @@ private fun MinutesField(
 @Composable
 private fun Key(modifier: Modifier, onClick: () -> Unit, content: @Composable () -> Unit) {
     Button(
+        shape = MaterialTheme.shapes.small,
         onClick = onClick,
         modifier = modifier.heightIn(min = 54.dp),
         colors = ButtonDefaults.buttonColors(

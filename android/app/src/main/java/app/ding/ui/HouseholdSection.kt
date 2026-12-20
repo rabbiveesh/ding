@@ -93,10 +93,14 @@ fun HouseholdSection(user: FirebaseUser) {
             } -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.household_invited, now.invited.fromEmail))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { act { households.join(now.invited) } }, enabled = !busy) {
+                Button(shape = MaterialTheme.shapes.small, onClick = {
+                    act { households.join(now.invited) }
+                }, enabled = !busy) {
                     Text(stringResource(R.string.household_join))
                 }
-                OutlinedButton(onClick = { act { households.drop(now.invited) } }, enabled = !busy) {
+                OutlinedButton(shape = MaterialTheme.shapes.small, onClick = {
+                    act { households.drop(now.invited) }
+                }, enabled = !busy) {
                     Text(stringResource(R.string.household_decline))
                 }
             }
@@ -109,7 +113,9 @@ fun HouseholdSection(user: FirebaseUser) {
             }
             if (now.sent != null) {
                 Text(stringResource(R.string.household_waiting, now.sent.email))
-                OutlinedButton(onClick = { act { households.drop(now.sent) } }, enabled = !busy) {
+                OutlinedButton(shape = MaterialTheme.shapes.small, onClick = {
+                    act { households.drop(now.sent) }
+                }, enabled = !busy) {
                     Text(stringResource(R.string.household_cancel_invite))
                 }
             } else if (others.isEmpty()) {
@@ -124,6 +130,7 @@ fun HouseholdSection(user: FirebaseUser) {
                     modifier = Modifier.fillMaxWidth()
                 )
                 Button(
+                    shape = MaterialTheme.shapes.small,
                     onClick = {
                         // The address as typed now: the field is cleared before the invite
                         // goes out on another thread.
@@ -136,7 +143,7 @@ fun HouseholdSection(user: FirebaseUser) {
             }
             now.household?.takeIf { others.isNotEmpty() }?.let { household ->
                 Text(stringResource(R.string.household_leave_why), style = MaterialTheme.typography.bodySmall)
-                OutlinedButton(onClick = {
+                OutlinedButton(shape = MaterialTheme.shapes.small, onClick = {
                     act { leaveHousehold(app, user, households, household) }
                 }, enabled = !busy) {
                     Text(stringResource(R.string.household_leave))

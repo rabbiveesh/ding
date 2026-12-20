@@ -123,12 +123,17 @@ private fun RingingAlarm(alarm: app.ding.core.RingingAlarm, alarms: PhoneAlarms)
 private fun RingButtons(other: String, onOther: () -> Unit, onDismiss: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         OutlinedButton(
+            shape = MaterialTheme.shapes.small,
             onClick = onOther,
             modifier = Modifier.fillMaxWidth().height(112.dp),
             border = BorderStroke(2.dp, MaterialTheme.colorScheme.onSurface),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)
         ) { Text(other, style = MaterialTheme.typography.headlineMedium) }
-        Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth().height(152.dp)) {
+        Button(
+            shape = MaterialTheme.shapes.small,
+            onClick = onDismiss,
+            modifier = Modifier.fillMaxWidth().height(152.dp)
+        ) {
             Text(stringResource(R.string.dismiss_timer), style = MaterialTheme.typography.headlineLarge)
         }
     }

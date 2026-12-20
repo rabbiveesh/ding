@@ -42,9 +42,9 @@ pub enum Said {
 }
 
 /// Words that only say what kind of thing is wanted, never part of its name.
-const FILLER: [&str; 17] = [
+const FILLER: [&str; 21] = [
     "a", "alarm", "an", "and", "at", "for", "me", "on", "please", "set", "start", "the", "timer",
-    "to", "up", "wake", "make",
+    "to", "up", "wake", "make", "today", "tomorrow", "next", "this",
 ];
 
 /// Understands `text` at `now_ms` in the time zone named `time_zone`: a length of time is a
@@ -103,6 +103,12 @@ fn words(text: &str) -> Vec<String> {
         .replace("half an hour", "30 minutes")
         .replace("an hour", "1 hour")
         .replace("a minute", "1 minute")
+        .replace("o'clock", "")
+        .replace("oclock", "")
+        .replace("a.m.", "am")
+        .replace("p.m.", "pm")
+        .replace("a.m", "am")
+        .replace("p.m", "pm")
         .chars()
         .map(|c| {
             if c.is_alphanumeric() || c == ':' || c == '.' || c == '-' {
@@ -115,7 +121,20 @@ fn words(text: &str) -> Vec<String> {
         .split_whitespace()
         .map(|w| w.trim_matches(|c| c == '.' || c == '-').to_string())
         .filter(|w| !w.is_empty())
+        .flat_map(split_am_pm)
         .collect()
+}
+
+/// "6:40am" as two words, "6:40" and "am".
+fn split_am_pm(word: String) -> Vec<String> {
+    for half in ["am", "pm"] {
+        if let Some(time) = word.strip_suffix(half) {
+            if !time.is_empty() && time.chars().all(|c| c.is_ascii_digit() || c == ':') {
+                return vec![time.to_string(), half.to_string()];
+            }
+        }
+    }
+    vec![word]
 }
 
 /// Where the words `phrase` appear in `words`, in a row.
@@ -496,5 +515,27 @@ mod tests {
     fn words_with_no_time_in_them_arent_understood() {
         assert_eq!(said("hello there"), Said::NotUnderstood);
         assert_eq!(said(""), Said::NotUnderstood);
+    }
+
+    #[test]
+    fn the_words_that_say_when_never_end_up_in_the_name() {
+        for sentence in [
+            "tomorrow at 6:40 a.m.",
+            "tomorrow at 6:40 am",
+            "tomorrow at 6:40am",
+            "at 6:40 a.m. tomorrow",
+            "6:40 o'clock a.m.",
+        ] {
+            assert_eq!(
+                said(sentence),
+                alarm(6 * 60 + 40, vec![], None),
+                "{sentence}"
+            );
+        }
+        assert_eq!(said("tonight at 9 p.m."), alarm(21 * 60, vec![], None));
+        assert_eq!(
+            said("gym tomorrow at 7pm"),
+            alarm(19 * 60, vec![], Some("Gym"))
+        );
     }
 }

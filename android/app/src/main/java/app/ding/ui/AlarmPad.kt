@@ -69,7 +69,8 @@ fun AlarmTimeButtons(times: List<AlarmTime>, onSet: (AlarmTime) -> Unit) {
     val context = LocalContext.current
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (times.isEmpty()) {
-            Button(onClick = {}, enabled = false, modifier = Modifier.weight(1f).heightIn(min = 72.dp)) {
+            Button(shape = MaterialTheme.shapes.small, onClick = {
+            }, enabled = false, modifier = Modifier.weight(1f).heightIn(min = 72.dp)) {
                 Text(stringResource(R.string.type_a_time), style = MaterialTheme.typography.titleLarge)
             }
         }
@@ -94,9 +95,11 @@ fun AlarmTimeButtons(times: List<AlarmTime>, onSet: (AlarmTime) -> Unit) {
             }
             val modifier = Modifier.weight(1f).heightIn(min = 72.dp)
             if (i == 0) {
-                Button(onClick = { onSet(time) }, modifier = modifier) { label() }
+                Button(shape = MaterialTheme.shapes.small, onClick = { onSet(time) }, modifier = modifier) { label() }
             } else {
-                OutlinedButton(onClick = { onSet(time) }, modifier = modifier) { label() }
+                OutlinedButton(shape = MaterialTheme.shapes.small, onClick = {
+                    onSet(time)
+                }, modifier = modifier) { label() }
             }
         }
     }

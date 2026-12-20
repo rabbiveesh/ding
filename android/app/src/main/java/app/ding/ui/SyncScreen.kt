@@ -60,6 +60,7 @@ fun SyncScreen(onBack: () -> Unit) {
             if (signedIn == null) {
                 Text(stringResource(R.string.sync_why), style = MaterialTheme.typography.bodyLarge)
                 Button(
+                    shape = MaterialTheme.shapes.small,
                     onClick = {
                         signInProblem = null
                         activity?.let {
@@ -78,8 +79,12 @@ fun SyncScreen(onBack: () -> Unit) {
                 )
                 Text(statusText(status))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { SyncSchedule.now(context) }) { Text(stringResource(R.string.sync_now)) }
-                    OutlinedButton(onClick = { Account.signOut(context) }) { Text(stringResource(R.string.sign_out)) }
+                    Button(shape = MaterialTheme.shapes.small, onClick = {
+                        SyncSchedule.now(context)
+                    }) { Text(stringResource(R.string.sync_now)) }
+                    OutlinedButton(shape = MaterialTheme.shapes.small, onClick = {
+                        Account.signOut(context)
+                    }) { Text(stringResource(R.string.sign_out)) }
                 }
                 Text(stringResource(R.string.sign_out_keeps_data), style = MaterialTheme.typography.bodySmall)
                 HouseholdSection(signedIn)
