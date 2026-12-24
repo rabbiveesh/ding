@@ -197,6 +197,24 @@ class ScreensTest {
     }
 
     @Test
+    fun pausing_a_timer_on_now_freezes_it_and_resume_carries_on() {
+        phone.running.startOneOff(null, 300u)
+        val timers = phone.timersModel()
+        val alarms = phone.alarmsModel()
+        compose.setContent { DingTheme { NowScreen(timers, alarms, onOpenSync = {}) } }
+
+        compose.onNodeWithText(context.getString(R.string.pause_timer)).performClick()
+
+        val paused = phone.running.running().single()
+        assertEquals(true, paused.paused)
+        compose.onNodeWithText(context.getString(R.string.paused).uppercase()).assertIsDisplayed()
+        assertEquals(null, phone.running.running().single().takeIf { it.ringing })
+
+        compose.onNodeWithText(context.getString(R.string.resume_timer)).performClick()
+        assertEquals(false, phone.running.running().single().paused)
+    }
+
+    @Test
     fun opening_a_set_shows_its_alarms_and_timers() {
         // The first set is open when the tab opens, so Bread comes second.
         phone.sets.addSet("Apples", Sound.PhoneAlarm, Vibration.STANDARD, phone.now())

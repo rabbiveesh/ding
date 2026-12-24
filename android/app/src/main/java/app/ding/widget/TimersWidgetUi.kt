@@ -43,6 +43,7 @@ import app.ding.core.TimerKey
 import app.ding.core.TimerStrip
 import app.ding.core.TimersWidget
 import app.ding.ui.displayName
+import app.ding.ui.formatLeft
 import app.ding.ui.setColor
 
 /**
@@ -130,10 +131,24 @@ private fun Counting(strip: TimerStrip, buttons: Boolean) {
     Row(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
         SetBar(strip)
         Column(GlanceModifier.defaultWeight().padding(start = 6.dp).clickable(actionStartActivity<MainActivity>())) {
-            Text(displayName(strip.timer), style = text(Muted, 11.sp), maxLines = 1)
-            AndroidRemoteViews(countdown(context, strip))
+            Text(
+                if (strip.timer.paused) {
+                    context.getString(R.string.paused).uppercase() + context.getString(R.string.list_separator_dot) +
+                        displayName(strip.timer)
+                } else {
+                    displayName(strip.timer)
+                },
+                style = text(Muted, 11.sp),
+                maxLines = 1
+            )
+            TimeLeft(strip)
         }
         if (buttons) {
+            ActionKey(
+                context.getString(if (strip.timer.paused) R.string.resume_timer else R.string.pause_timer),
+                actionRunCallback<TogglePause>(actionParametersOf(RUN to strip.timer.runId))
+            )
+            Spacer(GlanceModifier.width(4.dp))
             ActionKey(
                 context.getString(R.string.plus_one),
                 actionRunCallback<AddMinute>(actionParametersOf(RUN to strip.timer.runId)),
@@ -162,7 +177,7 @@ private fun Several(strips: List<TimerStrip>) {
                 SetBar(strip)
                 Column(GlanceModifier.defaultWeight().padding(start = 4.dp)) {
                     Text(displayName(strip.timer), style = text(Muted, 11.sp), maxLines = 1)
-                    AndroidRemoteViews(countdown(context, strip, small = true))
+                    TimeLeft(strip, small = true)
                 }
             }
         }
@@ -206,6 +221,20 @@ private fun SetBar(strip: TimerStrip) {
     Box(GlanceModifier.width(4.dp).fillMaxHeight().background(setColor(strip.setId)).cornerRadius(2.dp)) {}
 }
 
+/** How long the timer has left: the system chronometer ticking down, or frozen text while paused. */
+@Composable
+private fun TimeLeft(strip: TimerStrip, small: Boolean = false) {
+    if (strip.timer.paused) {
+        Text(
+            formatLeft(strip.timer.leftMs),
+            style = text(Muted, if (small) 18.sp else 26.sp, bold = true, mono = true),
+            maxLines = 1
+        )
+    } else {
+        AndroidRemoteViews(countdown(LocalContext.current, strip, small))
+    }
+}
+
 /** The system chronometer, counting down to the timer's end. */
 private fun countdown(context: Context, strip: TimerStrip, small: Boolean = false) =
     RemoteViews(context.packageName, R.layout.widget_countdown).apply {
@@ -245,5 +274,11 @@ class QuickStart : WidgetAction({ running.startOneOff(null, it[SECS]!!.toUInt())
 class StartTimer : WidgetAction({ p -> timers.timers().find { it.id == p[TIMER] }?.let { running.start(it) } })
 
 class AddMinute : WidgetAction({ running.addTime(it[RUN]!!, 60u) })
+
+class TogglePause :
+    WidgetAction({ p ->
+        val run = running.running().find { it.runId == p[RUN] }
+        if (run?.paused == true) running.resume(p[RUN]!!) else running.pause(p[RUN]!!)
+    })
 
 class Stop : WidgetAction({ running.stop(it[RUN]!!) })

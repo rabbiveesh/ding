@@ -32,6 +32,9 @@ fun formatDuration(secs: UInt): String {
 fun formatCountdown(endsAtMs: Double, nowMs: Long): String =
     DateUtils.formatElapsedTime(ceil((endsAtMs - nowMs).coerceAtLeast(0.0) / 1000).toLong())
 
+/** How long a paused timer has left, frozen: "6:00". */
+fun formatLeft(leftMs: Double): String = DateUtils.formatElapsedTime(ceil(leftMs.coerceAtLeast(0.0) / 1000).toLong())
+
 /** A running timer's name, or its length for a one-off without one. */
 fun displayName(timer: RunningTimer): String = timer.name ?: formatDuration(timer.durationSecs)
 

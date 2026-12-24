@@ -38,8 +38,8 @@ val KeyFace = Color(0xFF2A2B2F)
 
 val Corner = 6.dp
 
-/** The width of every action key on a strip (+1, Stop, Dismiss), so they read as one row of equals. */
-val ActionWidth = 64.dp
+/** The width of every action key on a strip (Pause, +1, Stop, Dismiss), so they read as one row of equals. */
+val ActionWidth = 68.dp
 
 fun text(color: Color, size: TextUnit = 13.sp, bold: Boolean = false, mono: Boolean = false) = TextStyle(
     color = ColorProvider(color),

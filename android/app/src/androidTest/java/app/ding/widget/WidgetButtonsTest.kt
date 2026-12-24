@@ -33,10 +33,9 @@ class WidgetButtonsTest {
 
     private fun strip(ringing: Boolean): TimerStrip {
         val now = System.currentTimeMillis().toDouble()
-        return TimerStrip(
-            RunningTimer("run", null, "Eggs", 420u, now - 60_000, if (ringing) now else now + 360_000, ringing),
-            null
-        )
+        val endsAt = if (ringing) now else now + 360_000
+        val timer = RunningTimer("run", null, "Eggs", 420u, now - 60_000, endsAt, ringing, false, endsAt - now)
+        return TimerStrip(timer, null)
     }
 
     /** The widget drawn at [size]: each label's key (the clickable view holding it) and its width in pixels. */
@@ -74,9 +73,14 @@ class WidgetButtonsTest {
     }
 
     @Test
-    fun plus_one_is_as_wide_as_stop_on_a_running_timer() {
-        val widths = keyWidths(DpSize(300.dp, 64.dp)) { TimersContent(TimersWidget.Counting(listOf(strip(false)))) }
-        assertSameWidth(widths, context.getString(R.string.plus_one), context.getString(R.string.stop_timer))
+    fun pause_plus_one_and_stop_are_the_same_width_on_a_running_timer() {
+        val widths = keyWidths(DpSize(320.dp, 64.dp)) { TimersContent(TimersWidget.Counting(listOf(strip(false)))) }
+        assertSameWidth(
+            widths,
+            context.getString(R.string.pause_timer),
+            context.getString(R.string.plus_one),
+            context.getString(R.string.stop_timer)
+        )
     }
 
     @Test
