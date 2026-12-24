@@ -30,6 +30,7 @@ mod stored;
 mod sync;
 mod timer_book;
 mod timers;
+mod unlock;
 mod versions;
 mod widget;
 
@@ -58,6 +59,10 @@ pub use store::{ChangeStore, StoreError};
 pub use sync::{sync_rules, syncs_to_cloud, SyncReport, SyncRules, Syncer};
 pub use timer_book::TimerBook;
 pub use timers::{Timer, TimerChange, TimerClash, TimerVersion};
+pub use unlock::{
+    sync_access, sync_unlock_offer, unlock_records, HouseholdUnlocks, SyncAccess, SyncPlan,
+    SyncUnlockOffer, UnlockFacts, UnlockRecord,
+};
 pub use widget::{
     AlarmsWidget, DayRun, LaterRing, NextAlarm, TimerKey, TimerStrip, TimersWidget, Until,
 };

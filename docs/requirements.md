@@ -67,6 +67,7 @@ Two home screen widgets in the app's kitchen-dial look (dark card, amber accent,
 - A timer or alarm moved out of a shared set by one person becomes theirs and leaves the other's view, like a set taken back to private.
 - Running timers are local only (not shared live): a run started on another phone shows up there as history once it syncs, and never rings here.
 - Sync is optional: signing in with Google (on the Sync screen) turns it on, signing out turns it off, and the phone keeps everything either way.
+- **Paid sync (being tried out, not decided).** A build can make sync a one-time purchase, the **household sync unlock** (no subscription; the price, $2.99 for now, is a placeholder). One purchase covers the buyer's Google account on every phone, and the person they share a household with; timers, alarms, Say it and widgets stay free. Signing in and household invites work before unlocking, so the other person can join and get the unlock. Leaving a household takes the leaver's unlock with them. Which way a build has sync is a build setting: free (the default, and what every build so far has been), a try-out store that charges nothing, or Google Play (`docs/play-billing.md`).
 
 ## 7. Custom sounds
 
@@ -91,7 +92,7 @@ Every edit is a change in an append-only log (change-graph), so offline edits me
 - No Cloud Storage (it needs Blaze); sounds live in Firestore (§7).
 - Anyone can sign in with Google (no allowlist). Access rules give each user only their own data and the households they belong to.
 - Protecting the shared free quota: App Check; a per-user byte cap on uploads, enforced in the access rules by a usage counter that each upload must raise in the same write (the cap is configuration); a per-user write rate limit in the rules.
-- A paid tier (e.g. bigger upload caps) only if real outside users appear: it would need Play billing and a server, which means Blaze.
+- A paid tier (e.g. bigger upload caps) only if real outside users appear: it would need Play billing and a server, which means Blaze. The household sync unlock (§6) stays on Spark by trusting the phone: the app records the unlock in the cloud after the store says it was bought, and nothing on the server checks the purchase with Google. Good enough to try out; not enough against someone determined to sync without paying.
 
 ## 10. Distribution
 

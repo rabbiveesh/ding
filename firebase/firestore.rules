@@ -139,12 +139,14 @@ service cloud.firestore {
         && countsAsWrite(hid);
 
       // Joining with an invite to it, or leaving it: each person adds or removes only
-      // themselves (and their email).
+      // themselves (and their email, and their sync unlock on leaving). Or a member
+      // brings their sync unlock to it.
       allow update: if signedIn()
-        && request.resource.data.keys().hasOnly(['members', 'emails'])
-        && request.resource.data.emails.diff(resource.data.emails).affectedKeys()
-          .hasOnly([request.auth.uid])
-        && (joins(hid) || leaves());
+        && request.resource.data.keys().hasOnly(['members', 'emails', 'unlocked'])
+        && ((request.resource.data.emails.diff(resource.data.emails).affectedKeys()
+              .hasOnly([request.auth.uid])
+            && (joins(hid) || leaves()))
+          || marksUnlocked());
 
       match /bundles/{id} {
         allow read: if isMember(hid);
@@ -157,6 +159,12 @@ service cloud.firestore {
       }
     }
 
+    // The members of a household who have unlocked sync (by uid), in a build where sync is
+    // a one-time purchase.
+    function unlockedIn(data) {
+      return data.get('unlocked', []);
+    }
+
     function joins(hid) {
       let after = request.resource.data;
       let invite = /databases/$(database)/documents/invites/$(myEmail());
@@ -165,7 +173,8 @@ service cloud.firestore {
         && after.members.size() <= limits().householdSize
         && after.emails[request.auth.uid] == myEmail()
         && exists(invite)
-        && get(invite).data.household == hid;
+        && get(invite).data.household == hid
+        && unlockedIn(after) == unlockedIn(resource.data);
     }
 
     function leaves() {
@@ -174,7 +183,33 @@ service cloud.firestore {
         && !(request.auth.uid in after.members)
         && resource.data.members.hasAll(after.members)
         && after.members.size() == resource.data.members.size() - 1
-        && !(request.auth.uid in after.emails);
+        && !(request.auth.uid in after.emails)
+        && unlockedIn(after) == unlockedIn(resource.data).removeAll([request.auth.uid]);
+    }
+
+    // A member adds themselves to those who have unlocked sync, holding an unlock of their
+    // own; nothing else changes.
+    function marksUnlocked() {
+      let after = request.resource.data;
+      return request.auth.uid in resource.data.members
+        && after.members == resource.data.members
+        && after.emails == resource.data.emails
+        && !(request.auth.uid in unlockedIn(resource.data))
+        && unlockedIn(after) == unlockedIn(resource.data).concat([request.auth.uid])
+        && exists(/databases/$(database)/documents/unlocks/$(request.auth.uid));
+    }
+
+    // ---- The household sync unlock, in a build where sync is a one-time purchase. ----
+
+    // A user's unlock, recorded once by the phone that bought it, so every phone signed in
+    // to the account has it. `store` is where it was bought: Google Play, or a try-out
+    // build's stand-in that charges nothing.
+    match /unlocks/{uid} {
+      allow read: if isUser(uid);
+      allow create: if isUser(uid)
+        && request.resource.data.keys().hasOnly(['store', 'at'])
+        && request.resource.data.store in ['play', 'try-out']
+        && request.resource.data.at == request.time;
     }
 
     // An invite to join a household, addressed by the invitee's email (lower case). One

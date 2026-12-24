@@ -5,10 +5,15 @@ import androidx.work.Worker
 import androidx.work.WorkerParameters
 import app.ding.DingApp
 import app.ding.OpenedBooks
+import app.ding.R
 import app.ding.core.DingException
 import app.ding.core.Space
+import app.ding.core.SyncAccess
+import app.ding.core.SyncPlan
 import app.ding.data.ViewerCache
 import app.ding.ui.userMessage
+import app.ding.unlock.SyncUnlock
+import app.ding.unlock.UnlockStore
 import com.google.firebase.Firebase
 import com.google.firebase.firestore.firestore
 import java.util.concurrent.ExecutionException
@@ -27,14 +32,33 @@ class SyncWorker(context: Context, params: WorkerParameters) : Worker(context, p
         SyncStatus.set(SyncStatus.Syncing)
         return try {
             // Fresh from the cloud, or (offline) as last known.
-            val fresh = try {
-                Households(Firebase.firestore, user.uid, user.email.orEmpty()).mine().map { it.id }
+            val mine = try {
+                Households(Firebase.firestore, user.uid, user.email.orEmpty()).mine()
             } catch (_: ExecutionException) {
                 null
             } catch (_: TimeoutException) {
                 null
             }
+            val fresh = mine?.map { it.id }
             val households = fresh ?: lastKnownHouseholds(app, user.uid)
+            // In a build where sync is a one-time purchase, it waits for the unlock.
+            if (UnlockStore.plan == SyncPlan.UNLOCK) {
+                val access = try {
+                    mine?.let { SyncUnlock.access(app, user.uid, it) }
+                } catch (_: ExecutionException) {
+                    null
+                } catch (_: TimeoutException) {
+                    null
+                }
+                if (access == null) {
+                    SyncStatus.set(SyncStatus.Failed(app.getString(R.string.sync_offline)))
+                    return Result.retry()
+                }
+                if (access == SyncAccess.Locked) {
+                    SyncStatus.set(SyncStatus.Locked)
+                    return Result.success()
+                }
+            }
             val spaces = listOf(Space.User(user.uid)) + households.map { Space.Household(it) }
             val report = books.syncer.sync(
                 FirestoreCloud(Firebase.firestore, user.uid),

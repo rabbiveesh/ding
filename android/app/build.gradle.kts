@@ -20,6 +20,12 @@ val dingSigning = listOf("storeFile", "storePassword", "keyAlias", "keyPassword"
     .takeIf { properties -> properties.values.all { it != null } }
     ?.mapValues { it.value!! }
 
+// How this build has sync (docs/play-billing.md): "free" (the default) for anyone signed in;
+// "try-out", the household sync unlock bought from a stand-in store that charges nothing;
+// "play", the unlock bought on Google Play.
+val syncStore = providers.gradleProperty("ding.sync").orNull ?: "free"
+require(syncStore in listOf("free", "try-out", "play")) { "ding.sync must be free, try-out or play, not $syncStore" }
+
 android {
     namespace = "app.ding"
     compileSdk {
@@ -34,6 +40,7 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "SYNC_STORE", "\"$syncStore\"")
     }
 
     signingConfigs {
@@ -59,6 +66,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
@@ -157,6 +165,8 @@ dependencies {
     implementation(libs.googleid)
     implementation(libs.androidx.work.runtime)
     implementation(libs.kotlinx.coroutines.play.services)
+    // The household sync unlock on Google Play, in a build with -Pding.sync=play.
+    implementation(libs.billing)
     // Ringing (clips of imported sounds, on a loop) and importing (compressing to Opus).
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.transformer)
