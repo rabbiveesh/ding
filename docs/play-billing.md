@@ -28,6 +28,11 @@ cd android && ./gradlew installDebug -Pding.sync=try-out
   it, and the members who brought theirs to a household in the household's `unlocked`
   list, so the other person has it. `firebase/firestore.rules` lets a member add only
   themselves, and only while holding an unlock of their own; leaving takes it out again.
+- **Grandfathered accounts** get an `unlocks/{uid}` document written by hand with admin
+  access (the Firebase console, or firebase-tools), with `store: "grandfathered"`. The app
+  only asks whether the document exists, so it counts like a purchase, and through the
+  household it covers the other person too. Phones can't create one: the rules accept only
+  `play` and `try-out` from the app.
 - Nothing on the server checks a purchase with Google (that needs a server, and so Blaze):
   see requirements §9.
 
