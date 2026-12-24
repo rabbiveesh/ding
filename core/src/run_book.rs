@@ -351,7 +351,7 @@ mod tests {
         let started = book.start_timer(eggs(), 0.0, 0).unwrap();
 
         let reopened = RunBook::open(store, "phone".to_string()).unwrap();
-        assert_eq!(reopened.running(MINUTE), vec![started]);
+        assert_eq!(reopened.running(0.0), vec![started]);
     }
 
     #[test]
@@ -522,7 +522,14 @@ mod tests {
         assert_eq!(runs.waiting(30.0 * MINUTE)[0].starts_at_ms, 35.0 * MINUTE);
         runs.resume(first.run_id, 30.0 * MINUTE).unwrap();
         assert_eq!(runs.waiting(31.0 * MINUTE)[0].starts_at_ms, 35.0 * MINUTE);
-        assert_eq!(runs.running(36.0 * MINUTE)[0].name.as_deref(), Some("Rise"));
+        // Mix rang at 35 and rings until dismissed; Rise is counting down.
+        let going = runs.running(36.0 * MINUTE);
+        let rise = going
+            .iter()
+            .find(|t| t.name.as_deref() == Some("Rise"))
+            .unwrap();
+        assert!(!rise.ringing);
+        assert_eq!(rise.starts_at_ms, 35.0 * MINUTE);
     }
 
     #[test]

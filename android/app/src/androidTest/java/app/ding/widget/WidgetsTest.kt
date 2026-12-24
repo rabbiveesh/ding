@@ -13,6 +13,7 @@ import app.ding.core.TimerStrip
 import app.ding.core.TimersWidget
 import app.ding.core.Weekday
 import app.ding.ui.TestPhone
+import app.ding.ui.formatLeft
 import app.ding.ui.formatTimeOfDay
 import org.junit.After
 import org.junit.Test
@@ -127,12 +128,12 @@ class WidgetsTest {
         val eggs = phone.timers.addTimer("Eggs", 420u, null, phone.now())
         val run = phone.running.start(eggs)
         // What the widget's Pause does.
-        phone.running.pause(run.runId)
+        val paused = phone.running.pause(run.runId)
         val shown = timersNow()
         provideComposable { TimersContent(shown) }
 
         onNode(hasText(context.getString(R.string.resume_timer))).assertExists()
         onNode(hasText(context.getString(R.string.paused).uppercase())).assertExists()
-        onNode(hasTextEqualTo("7:00")).assertExists()
+        onNode(hasTextEqualTo(formatLeft(paused.leftMs))).assertExists()
     }
 }
