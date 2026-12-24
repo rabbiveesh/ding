@@ -134,13 +134,13 @@ private fun Counting(strip: TimerStrip, buttons: Boolean) {
             AndroidRemoteViews(countdown(context, strip))
         }
         if (buttons) {
-            Key(
+            ActionKey(
                 context.getString(R.string.plus_one),
                 actionRunCallback<AddMinute>(actionParametersOf(RUN to strip.timer.runId)),
                 description = context.getString(R.string.add_minute)
             )
             Spacer(GlanceModifier.width(4.dp))
-            Key(
+            ActionKey(
                 context.getString(R.string.stop_timer),
                 actionRunCallback<Stop>(actionParametersOf(RUN to strip.timer.runId))
             )
@@ -182,7 +182,7 @@ private fun Ringing(strip: TimerStrip, buttons: Boolean) {
             Text(displayName(strip.timer), style = text(Card, 11.sp), maxLines = 1)
         }
         if (buttons) {
-            Key(
+            ActionKey(
                 context.getString(R.string.plus_one),
                 actionRunCallback<AddMinute>(actionParametersOf(RUN to strip.timer.runId)),
                 face = Card,
@@ -191,7 +191,7 @@ private fun Ringing(strip: TimerStrip, buttons: Boolean) {
             )
             Spacer(GlanceModifier.width(4.dp))
         }
-        Key(
+        ActionKey(
             context.getString(R.string.dismiss_timer),
             actionRunCallback<Stop>(actionParametersOf(RUN to strip.timer.runId)),
             face = Card,
