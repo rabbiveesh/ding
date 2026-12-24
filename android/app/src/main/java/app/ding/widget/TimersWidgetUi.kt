@@ -275,9 +275,10 @@ class StartTimer : WidgetAction({ p -> timers.timers().find { it.id == p[TIMER] 
 
 class AddMinute : WidgetAction({ running.addTime(it[RUN]!!, 60u) })
 
-class TogglePause : WidgetAction({ p ->
-    val run = running.running().find { it.runId == p[RUN] }
-    if (run?.paused == true) running.resume(p[RUN]!!) else running.pause(p[RUN]!!)
-})
+class TogglePause :
+    WidgetAction({ p ->
+        val run = running.running().find { it.runId == p[RUN] }
+        if (run?.paused == true) running.resume(p[RUN]!!) else running.pause(p[RUN]!!)
+    })
 
 class Stop : WidgetAction({ running.stop(it[RUN]!!) })

@@ -253,7 +253,7 @@ impl Run {
 
     /// The run as it stands at `now_ms`: a pause still going counts as lasting until now, so
     /// its end (and that of every step after it) moves on while it is paused.
-    fn as_of(mut self, now_ms: f64) -> Run {
+    fn at(mut self, now_ms: f64) -> Run {
         if let (Some(since), None) = (self.paused_since_ms, self.ended_at_ms) {
             self.ends_at_ms += (now_ms - since).max(0.0);
         }
@@ -346,7 +346,7 @@ pub fn runs(changes: &[RunChange]) -> Vec<Run> {
 
 /// Every run as it stands at `now_ms`, newest first: a pause going now lasts until now.
 pub fn runs_as_of(changes: &[RunChange], now_ms: f64) -> Vec<Run> {
-    runs_with(changes, |run| run.as_of(now_ms))
+    runs_with(changes, |run| run.at(now_ms))
 }
 
 fn runs_with(changes: &[RunChange], adjust: impl Fn(Run) -> Run) -> Vec<Run> {
