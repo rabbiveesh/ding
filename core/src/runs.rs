@@ -88,6 +88,10 @@ pub struct Run {
     pub outcome: Option<RunOutcome>,
     /// In a series, the run it follows: it starts when that one ends.
     pub after: Option<String>,
+    /// How long it was paused in all, in milliseconds, not counting a pause still going.
+    pub paused_ms: f64,
+    /// When the pause it is in now began; none while it counts down.
+    pub paused_since_ms: Option<f64>,
 }
 
 /// How a run that ends at `ends_at_ms` ended, if it has.
@@ -114,6 +118,10 @@ pub struct RunningTimer {
     pub starts_at_ms: f64,
     pub ends_at_ms: f64,
     pub ringing: bool,
+    /// Whether it is paused: its time doesn't count down and it never rings while it is.
+    pub paused: bool,
+    /// How long it has left at the moment asked about; frozen while it is paused.
+    pub left_ms: f64,
 }
 
 /// One field of a run, set to a value.
@@ -130,6 +138,10 @@ pub enum RunEdit {
     EndedAt(f64),
     /// In a series: starts when this run ends.
     After(String),
+    /// How long it was paused in all, in milliseconds, before the pause going now (if any).
+    PausedMs(f64),
+    /// When the pause going now began; none to count down again.
+    PausedSince(Option<f64>),
 }
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -143,6 +155,8 @@ pub enum RunField {
     AddedSecs,
     EndedAt,
     After,
+    PausedMs,
+    PausedSince,
 }
 
 pub type RunChange = Change<RunEdit>;
@@ -159,6 +173,8 @@ pub struct RunDraft {
     added_secs: u32,
     ended_at_ms: Option<f64>,
     after: Option<String>,
+    paused_ms: f64,
+    paused_since_ms: Option<f64>,
 }
 
 impl Record for RunDraft {
@@ -176,6 +192,8 @@ impl Record for RunDraft {
             RunEdit::AddedSecs(_) => RunField::AddedSecs,
             RunEdit::EndedAt(_) => RunField::EndedAt,
             RunEdit::After(_) => RunField::After,
+            RunEdit::PausedMs(_) => RunField::PausedMs,
+            RunEdit::PausedSince(_) => RunField::PausedSince,
         }
     }
 
@@ -190,6 +208,8 @@ impl Record for RunDraft {
             RunEdit::AddedSecs(secs) => self.added_secs = *secs,
             RunEdit::EndedAt(at) => self.ended_at_ms = Some(*at),
             RunEdit::After(run_id) => self.after = Some(run_id.clone()),
+            RunEdit::PausedMs(ms) => self.paused_ms = *ms,
+            RunEdit::PausedSince(at) => self.paused_since_ms = *at,
         }
     }
 }
@@ -203,7 +223,8 @@ impl RunDraft {
     fn finish(self, id: String) -> Option<Run> {
         let planned_secs = self.planned_secs?;
         let started_at_ms = self.started_at_ms?;
-        let ends_at_ms = started_at_ms + f64::from(planned_secs + self.added_secs) * 1000.0;
+        let ends_at_ms =
+            started_at_ms + f64::from(planned_secs + self.added_secs) * 1000.0 + self.paused_ms;
         Some(Run {
             id,
             timer_id: self.timer_id,
@@ -217,6 +238,8 @@ impl RunDraft {
             ended_at_ms: self.ended_at_ms,
             outcome: outcome(ends_at_ms, self.ended_at_ms, self.added_secs),
             after: self.after,
+            paused_ms: self.paused_ms,
+            paused_since_ms: self.paused_since_ms,
         })
     }
 }
@@ -226,6 +249,15 @@ impl Run {
     pub fn ran(&self) -> bool {
         self.ended_at_ms
             .is_none_or(|ended| ended >= self.started_at_ms)
+    }
+
+    /// The run as it stands at `now_ms`: a pause still going counts as lasting until now, so
+    /// its end (and that of every step after it) moves on while it is paused.
+    fn as_of(mut self, now_ms: f64) -> Run {
+        if let (Some(since), None) = (self.paused_since_ms, self.ended_at_ms) {
+            self.ends_at_ms += (now_ms - since).max(0.0);
+        }
+        self
     }
 }
 
@@ -271,7 +303,9 @@ fn settle(
     settle(runs, index, settled, before, depth + 1);
     let starts = gives_way_at(&runs[before]);
     let run = &mut runs[n];
-    run.ends_at_ms = starts + f64::from(run.planned_secs + run.added_secs) * 1000.0;
+    let paused_now =
+        run.ends_at_ms - run.started_at_ms - f64::from(run.planned_secs + run.added_secs) * 1000.0;
+    run.ends_at_ms = starts + f64::from(run.planned_secs + run.added_secs) * 1000.0 + paused_now;
     run.started_at_ms = starts;
     run.outcome = outcome(run.ends_at_ms, run.ended_at_ms, run.added_secs);
 }
@@ -285,6 +319,10 @@ pub enum RunError {
     NotRunning(String),
     #[error("the clock or time zone is out of range")]
     BadClock,
+    #[error("run {0} is ringing")]
+    Ringing(String),
+    #[error("run {0} hasn't started")]
+    NotStarted(String),
 }
 
 impl UserFacing for RunError {
@@ -293,17 +331,30 @@ impl UserFacing for RunError {
             RunError::NoTime => "Type how long the timer should run.",
             RunError::NotRunning(_) => "That timer has already stopped.",
             RunError::BadClock => "The phone's clock or time zone looks wrong.",
+            RunError::Ringing(_) => "That timer is already ringing.",
+            RunError::NotStarted(_) => "That step hasn't started yet.",
         }
         .to_string()
     }
 }
 
-/// Every run the log adds up to, newest first.
+/// Every run the log adds up to, newest first. A pause still going is left out of its run's
+/// end: that is what was planned so far.
 pub fn runs(changes: &[RunChange]) -> Vec<Run> {
+    runs_with(changes, |run| run)
+}
+
+/// Every run as it stands at `now_ms`, newest first: a pause going now lasts until now.
+pub fn runs_as_of(changes: &[RunChange], now_ms: f64) -> Vec<Run> {
+    runs_with(changes, |run| run.as_of(now_ms))
+}
+
+fn runs_with(changes: &[RunChange], adjust: impl Fn(Run) -> Run) -> Vec<Run> {
     let mut runs: Vec<Run> = merge::<RunDraft>(changes)
         .into_iter()
         .filter(|merged| !merged.deleted)
         .filter_map(|merged| merged.record.finish(merged.id))
+        .map(adjust)
         .collect();
     follow_series(&mut runs);
     runs.sort_by(|a, b| {
@@ -325,11 +376,13 @@ pub fn waiting(changes: &[RunChange], now_ms: f64) -> Vec<RunningTimer> {
 }
 
 fn going_at(changes: &[RunChange], now_ms: f64, which: impl Fn(&Run) -> bool) -> Vec<RunningTimer> {
-    let mut going: Vec<RunningTimer> = runs(changes)
+    let mut going: Vec<RunningTimer> = runs_as_of(changes, now_ms)
         .into_iter()
         .filter(|run| run.ended_at_ms.is_none() && which(run))
         .map(|run| RunningTimer {
-            ringing: run.ends_at_ms <= now_ms,
+            paused: run.paused_since_ms.is_some(),
+            left_ms: (run.ends_at_ms - now_ms.max(run.started_at_ms)).max(0.0),
+            ringing: run.ends_at_ms <= now_ms && run.paused_since_ms.is_none(),
             starts_at_ms: run.started_at_ms,
             ends_at_ms: run.ends_at_ms,
             duration_secs: run.planned_secs + run.added_secs,
@@ -350,6 +403,7 @@ fn going_at(changes: &[RunChange], now_ms: f64, which: impl Fn(&Run) -> bool) ->
 pub fn next_ring_ms(running: &[RunningTimer], now_ms: f64) -> Option<f64> {
     running
         .iter()
+        .filter(|timer| !timer.paused)
         .map(|timer| timer.ends_at_ms)
         .find(|&ends| ends > now_ms)
 }
@@ -422,11 +476,57 @@ pub fn add_time_edit(
     secs: u32,
     now_ms: f64,
 ) -> Result<Edit<RunEdit>, RunError> {
-    let run = going(changes, run_id)?;
+    going(changes, run_id)?;
+    let run = runs_as_of(changes, now_ms)
+        .into_iter()
+        .find(|run| run.id == run_id)
+        .ok_or_else(|| RunError::NotRunning(run_id.to_string()))?;
     let overdue_secs = ((now_ms - run.ends_at_ms) / 1000.0).ceil().max(0.0) as u32;
     Ok(Edit::Set(RunEdit::AddedSecs(
         run.added_secs + overdue_secs + secs,
     )))
+}
+
+/// The edits that pause a running timer at `now_ms`: its time stops counting until it is
+/// resumed. Pausing one already paused changes nothing; one ringing, or a step of a series
+/// still waiting its turn, can't be paused.
+pub fn pause_edits(
+    changes: &[RunChange],
+    run_id: &str,
+    now_ms: f64,
+) -> Result<Vec<Edit<RunEdit>>, RunError> {
+    going(changes, run_id)?;
+    let run = runs_as_of(changes, now_ms)
+        .into_iter()
+        .find(|run| run.id == run_id)
+        .ok_or_else(|| RunError::NotRunning(run_id.to_string()))?;
+    if run.paused_since_ms.is_some() {
+        return Ok(Vec::new());
+    }
+    if run.started_at_ms > now_ms {
+        return Err(RunError::NotStarted(run_id.to_string()));
+    }
+    if run.ends_at_ms <= now_ms {
+        return Err(RunError::Ringing(run_id.to_string()));
+    }
+    Ok(vec![Edit::Set(RunEdit::PausedSince(Some(now_ms)))])
+}
+
+/// The edits that resume a paused timer at `now_ms`: it carries on from what it had left.
+/// Resuming one that isn't paused changes nothing.
+pub fn resume_edits(
+    changes: &[RunChange],
+    run_id: &str,
+    now_ms: f64,
+) -> Result<Vec<Edit<RunEdit>>, RunError> {
+    let run = going(changes, run_id)?;
+    let Some(since) = run.paused_since_ms else {
+        return Ok(Vec::new());
+    };
+    Ok(vec![
+        Edit::Set(RunEdit::PausedMs(run.paused_ms + (now_ms - since).max(0.0))),
+        Edit::Set(RunEdit::PausedSince(None)),
+    ])
 }
 
 /// The edit that stops a running timer, or dismisses a ringing one.

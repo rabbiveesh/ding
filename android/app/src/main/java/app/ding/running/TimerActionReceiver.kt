@@ -19,6 +19,8 @@ class TimerActionReceiver : BroadcastReceiver() {
             when (intent.action) {
                 ADD_MINUTE -> timers.addTime(runId, 60u)
                 STOP -> timers.stop(runId)
+                PAUSE -> timers.pause(runId)
+                RESUME -> timers.resume(runId)
             }
         } catch (e: DingException) {
             Toast.makeText(context, e.userMessage, Toast.LENGTH_LONG).show()
@@ -29,6 +31,8 @@ class TimerActionReceiver : BroadcastReceiver() {
     companion object {
         const val ADD_MINUTE = "app.ding.action.ADD_MINUTE"
         const val STOP = "app.ding.action.STOP"
+        const val PAUSE = "app.ding.action.PAUSE"
+        const val RESUME = "app.ding.action.RESUME"
 
         /** Each run gets its own intent (by its data), so their notifications' buttons differ. */
         fun intent(context: Context, action: String, runId: String) = Intent(context, TimerActionReceiver::class.java)

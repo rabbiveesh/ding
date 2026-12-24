@@ -176,6 +176,11 @@ class TimersViewModel(
 
     fun addMinute(timer: RunningTimer) = edit { runs.addTime(timer.runId, 60u) }
 
+    /** Pauses a running timer, or resumes a paused one. */
+    fun togglePause(timer: RunningTimer) = edit {
+        if (timer.paused) runs.resume(timer.runId) else runs.pause(timer.runId)
+    }
+
     /** Stops a running timer, or dismisses a ringing one. */
     fun stop(timer: RunningTimer) = edit { runs.stop(timer.runId) }
 

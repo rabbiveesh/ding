@@ -32,6 +32,8 @@ Android only. Timers and alarms. No stopwatch, no Wear OS.
 - A recent is one name + duration; tapping it runs it again. The suggestion shows only after a run that reached its end (not one stopped early). It offers each set by name (and "No set"): picking one names it if it had no name, makes it a saved timer in that set and takes it out of the recents; the X hides the suggestion and lets the entry expire as usual. A one-off with the same name and duration as a saved timer is not listed as a recent.
 - Saved timers are never auto-pruned. Pinned timers show on the widget.
 
+- **Pause.** A running timer can be paused and resumed: Pause (Resume while paused) on its card on Now, on its notification, on the timers widget's strip (next to +1 and Stop, all the same width) and on its row in Sets (the play button becomes pause while it runs). While paused, its time doesn't count down, it shows its frozen time and "Paused", and it never rings; the phone's exact alarm moves to the next timer or alarm still counting. Resuming carries on from what was left. In a series, the steps after a paused step wait for it. Time added while paused counts from what was left. A ringing timer, or a step not yet started, can't be paused. Run history keeps how long each run was paused in all (it counts toward neither its planned nor its added time, so a paused run that rang still "finished"). Pausing is the phone's own, like running (runs only go on the phone that started them).
+
 ## 3. Ringing
 
 - Full-screen, loud, persistent until dismissed. This includes right after a reboot, before the phone is first unlocked.

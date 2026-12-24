@@ -209,6 +209,12 @@
     <string name="running_in_order">%1$s: running in order</string>
     <string name="show_now">Show</string>
     <string name="running_left">Running, %1$s left</string>
+    <string name="paused_left">Paused, %1$s left</string>
+    <string name="paused">Paused</string>
+    <string name="pause_timer">Pause</string>
+    <string name="resume_timer">Resume</string>
+    <string name="pause_named">Pause %1$s</string>
+    <string name="resume_named">Resume %1$s</string>
     <string name="open_mark" translatable="false">+</string>
     <string name="close_mark" translatable="false">−</string>
     <string name="summary_separator" translatable="false">" · "</string>
