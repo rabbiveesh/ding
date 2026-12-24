@@ -163,6 +163,13 @@
     <string name="unlock_store_unavailable">The store can\'t sell the unlock on this phone right now.</string>
     <string name="unlock_failed">The purchase didn\'t go through. Please try again.</string>
 
+    <!-- The other person stopped sharing -->
+    <string name="parting_left">%1$s stopped sharing with you.</string>
+    <string name="parting_what_changes">Your sets stay with you; theirs are no longer shown here.</string>
+    <string name="parting_lost_sync">Sync is off now: it was their unlock. You can unlock it again on the Sync screen.</string>
+    <string name="parting_open_sync">Open Sync</string>
+    <string name="parting_ok">OK</string>
+
     <!-- Households: sharing sets with a second person -->
     <string name="household">Sharing</string>
     <string name="household_loading">Looking up who you share with…</string>

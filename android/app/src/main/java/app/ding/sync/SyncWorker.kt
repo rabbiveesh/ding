@@ -42,22 +42,26 @@ class SyncWorker(context: Context, params: WorkerParameters) : Worker(context, p
             val fresh = mine?.map { it.id }
             val households = fresh ?: lastKnownHouseholds(app, user.uid)
             // In a build where sync is a one-time purchase, it waits for the unlock.
-            if (UnlockStore.plan == SyncPlan.UNLOCK) {
-                val access = try {
+            val access = if (UnlockStore.plan == SyncPlan.UNLOCK) {
+                try {
                     mine?.let { SyncUnlock.access(app, user.uid, it) }
                 } catch (_: ExecutionException) {
                     null
                 } catch (_: TimeoutException) {
                     null
                 }
-                if (access == null) {
-                    SyncStatus.set(SyncStatus.Failed(app.getString(R.string.sync_offline)))
-                    return Result.retry()
-                }
-                if (access == SyncAccess.Locked) {
-                    SyncStatus.set(SyncStatus.Locked)
-                    return Result.success()
-                }
+            } else {
+                SyncAccess.Free
+            }
+            // Whether the other person stopped sharing, while the households are fresh.
+            if (mine != null && access != null) Partings.seen(app, user.uid, mine, access)
+            if (access == null) {
+                SyncStatus.set(SyncStatus.Failed(app.getString(R.string.sync_offline)))
+                return Result.retry()
+            }
+            if (access == SyncAccess.Locked) {
+                SyncStatus.set(SyncStatus.Locked)
+                return Result.success()
             }
             val spaces = listOf(Space.User(user.uid)) + households.map { Space.Household(it) }
             val report = books.syncer.sync(
