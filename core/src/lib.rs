@@ -12,6 +12,7 @@ mod devices;
 mod error;
 mod log;
 mod one_taps;
+mod partings;
 mod recent_book;
 mod recents;
 mod ring;
@@ -30,6 +31,7 @@ mod stored;
 mod sync;
 mod timer_book;
 mod timers;
+mod unlock;
 mod versions;
 mod widget;
 
@@ -42,6 +44,7 @@ pub use alarms::{Alarm, AlarmClash, AlarmVersion, Day};
 pub use cloud::{BundlePage, Cloud, CloudBundle, CloudError, Space};
 pub use error::{DingError, UserFacing, UserMessage};
 pub use one_taps::{one_taps, OneTap};
+pub use partings::{partings, HouseholdMember, HouseholdSeen, Parting};
 pub use recent_book::RecentBook;
 pub use recents::{Recent, SaveAnswer, SaveSuggestion};
 pub use ring::{default_ring, vibration_pattern, vibrations, Ring, Sound, Vibration};
@@ -58,6 +61,10 @@ pub use store::{ChangeStore, StoreError};
 pub use sync::{sync_rules, syncs_to_cloud, SyncReport, SyncRules, Syncer};
 pub use timer_book::TimerBook;
 pub use timers::{Timer, TimerChange, TimerClash, TimerVersion};
+pub use unlock::{
+    sync_access, sync_unlock_offer, unlock_records, HouseholdUnlocks, SyncAccess, SyncPlan,
+    SyncUnlockOffer, UnlockFacts, UnlockRecord,
+};
 pub use widget::{
     AlarmsWidget, DayRun, LaterRing, NextAlarm, TimerKey, TimerStrip, TimersWidget, Until,
 };

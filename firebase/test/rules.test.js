@@ -260,6 +260,75 @@ describe('households', () => {
   });
 });
 
+describe('sync unlock', () => {
+  const household = (members) =>
+    env.withSecurityRulesDisabled((ctx) =>
+      setDoc(doc(ctx.firestore(), 'households/h1'), {
+        members,
+        emails: Object.fromEntries(members.map((m) => [m, `${m}@example.com`])),
+      }),
+    );
+
+  /** `uid` records their unlock, as the app does after a purchase. */
+  const record = (uid, store = 'play') =>
+    setDoc(doc(db(uid), 'unlocks', uid), { store, at: serverTimestamp() });
+
+  /** `uid` brings their unlock to `hid`, as the app does. */
+  const mark = (uid, hid = 'h1') => updateDoc(doc(db(uid), 'households', hid), { unlocked: arrayUnion(uid) });
+
+  test('a buyer records their unlock once, and only they can read it', async () => {
+    await assertSucceeds(record('alice'));
+    await assertSucceeds(getDoc(doc(db('alice'), 'unlocks/alice')));
+    await assertFails(getDoc(doc(db('bob'), 'unlocks/alice')));
+    await assertFails(setDoc(doc(db('alice'), 'unlocks/alice'), { store: 'play', at: serverTimestamp() }));
+    await assertFails(deleteDoc(doc(db('alice'), 'unlocks/alice')));
+  });
+
+  test("nobody records an unlock for someone else, or from a store that isn't one", async () => {
+    await assertFails(setDoc(doc(db('eve'), 'unlocks/alice'), { store: 'play', at: serverTimestamp() }));
+    await assertFails(record('alice', 'free'));
+  });
+
+  test('a buyer brings the unlock to their household, and the other person sees it', async () => {
+    await household(['alice', 'bob']);
+    await record('alice');
+    await assertSucceeds(mark('alice'));
+    const seen = await assertSucceeds(getDoc(doc(db('bob'), 'households/h1')));
+    assert.deepEqual(seen.data().unlocked, ['alice']);
+  });
+
+  test('only someone holding an unlock marks a household unlocked, and only as themselves', async () => {
+    await household(['alice', 'bob']);
+    await assertFails(mark('alice'));
+    await record('alice');
+    await assertFails(updateDoc(doc(db('bob'), 'households/h1'), { unlocked: arrayUnion('alice') }));
+    await assertFails(mark('eve'));
+  });
+
+  test("leaving takes the leaver's unlock out of the household", async () => {
+    await household(['alice', 'bob']);
+    await record('alice');
+    await mark('alice');
+    await assertFails(
+      updateDoc(doc(db('alice'), 'households/h1'), { members: arrayRemove('alice'), 'emails.alice': deleteField() }),
+    );
+    await assertSucceeds(
+      updateDoc(doc(db('alice'), 'households/h1'), {
+        members: arrayRemove('alice'),
+        'emails.alice': deleteField(),
+        unlocked: arrayRemove('alice'),
+      }),
+    );
+  });
+
+  test("the other person can't take the buyer's unlock away", async () => {
+    await household(['alice', 'bob']);
+    await record('alice');
+    await mark('alice');
+    await assertFails(updateDoc(doc(db('bob'), 'households/h1'), { unlocked: arrayRemove('alice') }));
+  });
+});
+
 describe('sounds', () => {
   /** Uploads piece `n` of `of` of the sound `hash`, the way the app does. */
   const piece = (uid, hash, n, of, size, { space = `users/${uid}`, id = `${hash}.${n}` } = {}) => {

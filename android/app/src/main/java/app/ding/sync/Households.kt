@@ -7,8 +7,11 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Source
 import java.util.concurrent.TimeUnit
 
-/** A household: the people who share sets, by uid, with their emails. */
-data class Household(val id: String, val emails: Map<String, String>)
+/**
+ * A household: the people who share sets, by uid, with their emails, and those of them who
+ * brought a sync unlock to it (in a build where sync is a one-time purchase).
+ */
+data class Household(val id: String, val emails: Map<String, String>, val unlockedBy: List<String> = emptyList())
 
 /** An invite to join [household], from [fromEmail], to [email]. */
 data class Invite(val email: String, val household: String, val fromEmail: String)
@@ -26,7 +29,11 @@ class Households(private val db: FirebaseFirestore, private val uid: String, ema
         db.collection(HOUSEHOLDS).whereArrayContains("members", uid).get(Source.SERVER)
     ).documents.map { doc ->
         @Suppress("UNCHECKED_CAST")
-        Household(doc.id, (doc.get("emails") as? Map<String, String>).orEmpty())
+        Household(
+            doc.id,
+            (doc.get("emails") as? Map<String, String>).orEmpty(),
+            (doc.get("unlocked") as? List<String>).orEmpty()
+        )
     }
 
     /** An invite waiting for the user, if there is one. */
@@ -75,14 +82,16 @@ class Households(private val db: FirebaseFirestore, private val uid: String, ema
         await(db.collection(INVITES).document(invite.email).delete())
     }
 
-    /** Leaves [household]. The sets shared there stay with the other person. */
+    /** Leaves [household]. The sets shared there stay with the other person; the user's sync unlock goes with them. */
     fun leave(household: Household) {
         await(
             db.collection(HOUSEHOLDS).document(household.id).update(
                 FieldPath.of("members"),
                 FieldValue.arrayRemove(uid),
                 FieldPath.of("emails", uid),
-                FieldValue.delete()
+                FieldValue.delete(),
+                FieldPath.of("unlocked"),
+                FieldValue.arrayRemove(uid)
             )
         )
     }

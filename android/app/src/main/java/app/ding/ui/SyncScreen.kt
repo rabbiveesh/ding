@@ -87,6 +87,7 @@ fun SyncScreen(onBack: () -> Unit) {
                     }) { Text(stringResource(R.string.sign_out)) }
                 }
                 Text(stringResource(R.string.sign_out_keeps_data), style = MaterialTheme.typography.bodySmall)
+                UnlockSection(signedIn)
                 HouseholdSection(signedIn)
             }
         }
@@ -101,5 +102,6 @@ private fun statusText(status: SyncStatus): String = when (status) {
         if (status.needsUpdate) R.string.synced_at_needs_update else R.string.synced_at,
         DateUtils.formatDateTime(LocalContext.current, status.atMs, DateUtils.FORMAT_SHOW_TIME)
     )
+    SyncStatus.Locked -> stringResource(R.string.sync_locked)
     is SyncStatus.Failed -> status.message
 }

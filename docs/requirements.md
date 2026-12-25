@@ -63,12 +63,14 @@ Two home screen widgets in the app's kitchen-dial look (dark card, amber accent,
 - Saved timers, alarms, sets, recents and run history sync across the user's devices.
 - Edits are stored on the phone immediately. Pushing to the cloud is debounced: it happens when the app goes to the background or after a quiet period (about 30 s, configurable), as one batch, by a background job that waits for a network. Pulling happens on app start and on return to the foreground.
 - A household is shared with a second person, invited by email (the email of their Google account, on the Sync screen). Sets are private by default and can be shared (a switch in the set's editor). Either person can stop sharing, which leaves the household.
+- When the other person stops sharing, the one who stays is told on the Now tab ("<email> stopped sharing with you"), and also told if sync went off because it ran on the leaver's unlock (§ paid sync below), with a way to the Sync screen. It stays until dismissed. Leaving oneself is not news.
 - Sets can move between private and shared in either direction. Moving to shared: the other person sees it appear. Moving to private: it disappears from their view; their run history is kept.
 - A set of the user's still shared with a household they are no longer in (for example one they started alone before joining someone else's) moves to the household they are in, or back to private.
 - No push notifications. A subtle badge marks new or changed content from the other person and auto-dismisses once seen: a "New" mark on the timer, set or alarm when its screen is opened (the mark stays until the screen is next opened), and a dot on the Sets tab while something there is new.
 - A timer or alarm moved out of a shared set by one person becomes theirs and leaves the other's view, like a set taken back to private.
 - Running timers are local only (not shared live): a run started on another phone shows up there as history once it syncs, and never rings here.
 - Sync is optional: signing in with Google (on the Sync screen) turns it on, signing out turns it off, and the phone keeps everything either way.
+- **Paid sync (being tried out, not decided).** A build can make sync a one-time purchase, the **household sync unlock** (no subscription; the price, $2.99 for now, is a placeholder). One purchase covers the buyer's Google account on every phone, and the person they share a household with; timers, alarms, Say it and widgets stay free. Signing in and household invites work before unlocking, so the other person can join and get the unlock. Leaving a household takes the leaver's unlock with them. Which way a build has sync is a build setting: free (the default, and what every build so far has been), a try-out store that charges nothing, or Google Play (`docs/play-billing.md`).
 
 ## 7. Custom sounds
 
@@ -93,7 +95,7 @@ Every edit is a change in an append-only log (change-graph), so offline edits me
 - No Cloud Storage (it needs Blaze); sounds live in Firestore (§7).
 - Anyone can sign in with Google (no allowlist). Access rules give each user only their own data and the households they belong to.
 - Protecting the shared free quota: App Check; a per-user byte cap on uploads, enforced in the access rules by a usage counter that each upload must raise in the same write (the cap is configuration); a per-user write rate limit in the rules.
-- A paid tier (e.g. bigger upload caps) only if real outside users appear: it would need Play billing and a server, which means Blaze.
+- A paid tier (e.g. bigger upload caps) only if real outside users appear: it would need Play billing and a server, which means Blaze. The household sync unlock (§6) stays on Spark by trusting the phone: the app records the unlock in the cloud after the store says it was bought, and nothing on the server checks the purchase with Google. Good enough to try out; not enough against someone determined to sync without paying.
 
 ## 10. Distribution
 

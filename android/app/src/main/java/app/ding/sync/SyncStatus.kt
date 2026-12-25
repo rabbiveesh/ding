@@ -14,6 +14,9 @@ sealed interface SyncStatus {
     /** Synced at [atMs]; [needsUpdate] if the cloud holds saves only a newer version of the app can read. */
     data class Synced(val atMs: Long, val needsUpdate: Boolean) : SyncStatus
 
+    /** Sync waits for the household sync unlock (in a build where sync is a one-time purchase). */
+    data object Locked : SyncStatus
+
     /** The last sync failed with [message], the core's words for the user. */
     data class Failed(val message: String) : SyncStatus
 

@@ -146,6 +146,30 @@
     <string name="synced_at">Synced at %1$s</string>
     <string name="synced_at_needs_update">Synced at %1$s. Another phone has a newer version of Ding: update this one to get everything.</string>
 
+    <string name="sync_offline">Couldn\'t reach the cloud. Sync will try again when you\'re online.</string>
+    <string name="sync_locked">Sync is waiting to be unlocked.</string>
+
+    <!-- The household sync unlock, in a build where sync is a one-time purchase -->
+    <string name="unlock_title">Unlock sync</string>
+    <string name="unlock_why">Sync is a one-time unlock for you and the person you share with, on all your phones. No subscription. Timers, alarms, Say it and widgets stay free.</string>
+    <string name="unlock_buy">Unlock for %1$s</string>
+    <string name="unlock_buy_no_price">Unlock sync</string>
+    <string name="unlock_try_out">Try-out build: unlocking here charges nothing.</string>
+    <string name="unlock_checking">Checking whether sync is unlocked…</string>
+    <string name="unlock_done">Sync is unlocked for you and your household.</string>
+    <string name="unlock_by_household">Sync is on: the person you share with unlocked it.</string>
+    <string name="unlock_pending">The purchase is waiting for payment. Sync turns on once it goes through.</string>
+    <string name="unlock_offline">Couldn\'t reach the store. Check the connection and try again.</string>
+    <string name="unlock_store_unavailable">The store can\'t sell the unlock on this phone right now.</string>
+    <string name="unlock_failed">The purchase didn\'t go through. Please try again.</string>
+
+    <!-- The other person stopped sharing -->
+    <string name="parting_left">%1$s stopped sharing with you.</string>
+    <string name="parting_what_changes">Your sets stay with you; theirs are no longer shown here.</string>
+    <string name="parting_lost_sync">Sync is off now: it was their unlock. You can unlock it again on the Sync screen.</string>
+    <string name="parting_open_sync">Open Sync</string>
+    <string name="parting_ok">OK</string>
+
     <!-- Households: sharing sets with a second person -->
     <string name="household">Sharing</string>
     <string name="household_loading">Looking up who you share with…</string>

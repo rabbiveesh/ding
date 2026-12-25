@@ -126,6 +126,7 @@ fun NowScreen(
                 }
             }
             AlertPermissions()
+            PartingNotice(onOpenSync)
             viewModel.unreadableSaves.takeIf { it > 0u }?.toInt()?.let {
                 Text(pluralStringResource(R.plurals.unreadable_saves, it, it))
             }
