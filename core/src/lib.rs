@@ -12,6 +12,7 @@ mod devices;
 mod error;
 mod log;
 mod one_taps;
+mod pad;
 mod recent_book;
 mod recents;
 mod ring;

@@ -61,26 +61,19 @@ import app.ding.core.Recent
 import app.ding.core.RunningTimer
 import app.ding.core.SaveSuggestion
 import app.ding.core.Set
+import app.ding.core.TimerTyped
 import app.ding.core.alarmTimeDigits
 import app.ding.core.alarmTimes
+import app.ding.core.keptDigits
+import app.ding.core.typeTimerDigit
 import app.ding.running.phoneTimeZone
 import kotlinx.coroutines.delay
-
-/** The most digits the number pad takes for a timer: up to 999 minutes. */
-private const val MAX_DIGITS = 3
 
 /**
  * The app was opened to make something new (a widget's "+"): the pad opens in Alarm mode if
  * [alarm], else Timer mode. [times] counts the asks, so asking again (the same way) opens it again.
  */
 data class PadAsk(val alarm: Boolean, val times: Int)
-
-/**
- * What was typed, kept when the pad's mode changes: only what the new mode can't take goes (a
- * timer has no leading zeros, and fewer digits than a time of day).
- */
-fun keptDigits(digits: String, alarmMode: Boolean): String =
-    if (alarmMode) digits.take(alarmTimeDigits().toInt()) else digits.trimStart('0').take(MAX_DIGITS)
 
 /**
  * The Now tab: one-tap starts, what is running, whether to keep what was run lately, and the
@@ -417,7 +410,22 @@ private fun NumberPad(
     // 730 minutes reads 7:30 as a time, and back.
     LaunchedEffect(alarmMode) { digits = keptDigits(digits, alarmMode) }
     val context = LocalContext.current
-    val maxDigits = if (alarmMode) alarmTimeDigits().toInt() else MAX_DIGITS
+    // A digit typed. In Timer mode the core says what it makes: a fourth that makes a time of day
+    // ("1230") switches the pad to Alarm mode with it.
+    val type = { digit: Int ->
+        if (!alarmMode) {
+            when (val typed = typeTimerDigit(digits, digit.toUByte())) {
+                is TimerTyped.Minutes -> digits = typed.digits
+                is TimerTyped.Time -> {
+                    digits = typed.digits
+                    onAlarmMode(true)
+                }
+                TimerTyped.Refused -> {}
+            }
+        } else if (digits.length < alarmTimeDigits().toInt()) {
+            digits += digit
+        }
+    }
     val alarmTimes = if (alarmMode && digits.isNotEmpty()) {
         alarmTimes(digits, System.currentTimeMillis().toDouble(), phoneTimeZone())
     } else {
@@ -480,7 +488,7 @@ private fun NumberPad(
                 listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9")).forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         row.forEach { digit ->
-                            Key(Modifier.weight(1f), onClick = { if (digits.length < maxDigits) digits += digit }) {
+                            Key(Modifier.weight(1f), onClick = { type(digit.toInt()) }) {
                                 Text(digit, style = MaterialTheme.typography.headlineMedium.copy(fontFamily = Numbers))
                             }
                         }
@@ -495,10 +503,8 @@ private fun NumberPad(
                             maxLines = 1
                         )
                     }
-                    // No leading zeros for minutes: "0" only adds to a number already started. A time
-                    // of day can start with one ("030" is half past midnight).
-                    val canAddZero = (alarmMode || digits.isNotEmpty()) && digits.length < maxDigits
-                    Key(Modifier.weight(1f), onClick = { if (canAddZero) digits += "0" }) {
+                    // Minutes never start with "0"; a time of day can ("030" is half past midnight).
+                    Key(Modifier.weight(1f), onClick = { type(0) }) {
                         Text("0", style = MaterialTheme.typography.headlineMedium.copy(fontFamily = Numbers))
                     }
                     Key(Modifier.weight(1f), onClick = { digits = digits.dropLast(1) }) {
