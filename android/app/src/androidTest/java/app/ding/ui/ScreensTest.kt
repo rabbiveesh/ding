@@ -11,6 +11,8 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -157,6 +159,32 @@ class ScreensTest {
 
         compose.onNodeWithText(context.getString(R.string.mode_timer)).performClick()
         compose.onNodeWithText("730").assertIsDisplayed()
+    }
+
+    @Test
+    fun a_fourth_digit_on_the_timer_pad_makes_it_an_alarm_for_that_time() {
+        val timers = phone.timersModel()
+        val alarms = phone.alarmsModel()
+        compose.setContent { DingTheme { NowScreen(timers, alarms, onOpenSync = {}) } }
+
+        listOf("1", "2", "3", "0").forEach { compose.onNodeWithText(it).performClick() }
+
+        compose.onNodeWithText(context.getString(R.string.mode_alarm)).assertIsSelected()
+        // Both halves of the day are offered (12:30 can read as the typed field too, so the first will do).
+        compose.onAllNodesWithText(formatTimeOfDay(context, (12 * 60 + 30).toUShort())).onFirst().assertIsDisplayed()
+        compose.onNodeWithText(formatTimeOfDay(context, 30.toUShort())).assertIsDisplayed()
+    }
+
+    @Test
+    fun a_fourth_digit_that_makes_no_time_is_not_taken() {
+        val timers = phone.timersModel()
+        val alarms = phone.alarmsModel()
+        compose.setContent { DingTheme { NowScreen(timers, alarms, onOpenSync = {}) } }
+
+        listOf("2", "5", "9", "0").forEach { compose.onNodeWithText(it).performClick() }
+
+        compose.onNodeWithText(context.getString(R.string.mode_timer)).assertIsSelected()
+        compose.onNodeWithText("259").assertIsDisplayed()
     }
 
     @Test

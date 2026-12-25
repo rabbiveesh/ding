@@ -13,6 +13,7 @@ import app.ding.R
 import app.ding.ui.formatLeft
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -54,6 +55,26 @@ class RunningNotificationTest {
         while (!check()) {
             if (System.currentTimeMillis() > until) throw AssertionError("Timed out waiting for $what")
             Thread.sleep(100)
+        }
+    }
+
+    @Test
+    fun a_running_timer_shows_dings_bell_in_the_status_bar_and_asks_to_be_a_live_update() {
+        books.running.startOneOff("Tea", 240u)
+        waitFor("the notification") { shown("Tea") != null }
+        val shown = shown("Tea")!!
+
+        assertEquals(R.drawable.ic_ding, shown.notification.smallIcon.resId)
+        // Low importance keeps a notification's icon out of the status bar; this one is silent instead.
+        val channel = notifications.getNotificationChannel(shown.notification.channelId)
+        assertTrue("importance ${channel.importance}", channel.importance >= NotificationManager.IMPORTANCE_DEFAULT)
+        assertEquals(null, channel.sound)
+        assertEquals(false, channel.shouldVibrate())
+        assertTrue(NotificationCompat.isRequestPromotedOngoing(shown.notification))
+        // What the phone checks before it promotes one (ongoing, titled, no custom views, not
+        // colourised): only phones with Live Updates (Android 16 on) can say.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            assertTrue(NotificationCompat.hasPromotableCharacteristics(shown.notification))
         }
     }
 

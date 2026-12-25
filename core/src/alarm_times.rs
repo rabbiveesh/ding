@@ -230,7 +230,7 @@ pub fn learned_times(
 }
 
 /// The hour and minute typed digits stand for, if they can be a time of day.
-fn typed_time(digits: &str) -> Option<(u16, u16)> {
+pub(crate) fn typed_time(digits: &str) -> Option<(u16, u16)> {
     if digits.is_empty()
         || digits.len() > TIME_DIGITS
         || !digits.bytes().all(|b| b.is_ascii_digit())

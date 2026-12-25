@@ -10,6 +10,7 @@
     <string name="add_minute">+1 min</string>
     <string name="times_up">Time\'s up</string>
     <string name="channel_running">Running timers</string>
+    <string name="channel_counting">Timer countdowns</string>
     <string name="channel_ringing">Ringing timers</string>
     <string name="allow">Allow</string>
     <string name="save_this_timer_often">You run this often. Save it as a timer?</string>

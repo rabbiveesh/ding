@@ -19,7 +19,14 @@ import app.ding.ui.formatLeft
 
 /** The notifications of running timers and of ringing timers and alarms. */
 object RingNotifications {
+    /** The service's own summary ("2 timers running"): quiet, kept out of the status bar. */
     private const val RUNNING = "running"
+
+    /**
+     * Each counting timer: silent, but important enough that Ding's bell shows in the status bar
+     * (low importance hides it), and a Live Update where the phone has them.
+     */
+    private const val COUNTING = "counting"
     private const val RINGING = "ringing"
     private const val UPCOMING = "upcoming"
     private const val GROUP = "running_timers"
@@ -29,6 +36,12 @@ object RingNotifications {
             listOf(
                 NotificationChannelCompat.Builder(RUNNING, NotificationManagerCompat.IMPORTANCE_LOW)
                     .setName(context.getString(R.string.channel_running))
+                    .setShowBadge(false)
+                    .build(),
+                NotificationChannelCompat.Builder(COUNTING, NotificationManagerCompat.IMPORTANCE_DEFAULT)
+                    .setName(context.getString(R.string.channel_counting))
+                    .setSound(null, null)
+                    .setVibrationEnabled(false)
                     .setShowBadge(false)
                     .build(),
                 // The ringer plays the sound and vibrates; the channel only shows the alert.
@@ -47,7 +60,7 @@ object RingNotifications {
 
     /** The service's own notification: how many timers are going. */
     fun summary(context: Context, going: Going): Notification = NotificationCompat.Builder(context, RUNNING)
-        .setSmallIcon(R.drawable.ic_timer)
+        .setSmallIcon(R.drawable.ic_ding)
         .setContentTitle(
             if (going.timers.isEmpty() && going.alarms.isNotEmpty()) {
                 context.getString(R.string.alarm_ringing)
@@ -63,18 +76,24 @@ object RingNotifications {
         .setSilent(true)
         .build()
 
-    /** A timer counting down: a live countdown, Pause, +1 min and Stop; or paused: its frozen time and Resume. */
+    /**
+     * A timer counting down: a live countdown, Pause, +1 min and Stop; or paused: its frozen time
+     * and Resume. Ding's bell is in the status bar while it runs, and from Android 16 it is a Live
+     * Update: a chip at the top with the bell and the time left, like the clock app's timer.
+     */
     fun counting(context: Context, timer: RunningTimer): Notification {
-        val builder = NotificationCompat.Builder(context, RUNNING)
-            .setSmallIcon(R.drawable.ic_timer)
+        val builder = NotificationCompat.Builder(context, COUNTING)
+            .setSmallIcon(R.drawable.ic_ding)
             .setContentTitle(displayName(timer))
             .setContentIntent(openApp(context))
             .setGroup(GROUP)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
+            .setRequestPromotedOngoing(true)
         if (timer.paused) {
             builder.setContentText(context.getString(R.string.paused_left, formatLeft(timer.leftMs)))
+                .setShortCriticalText(formatLeft(timer.leftMs))
                 .setShowWhen(false)
                 .addAction(
                     0,
@@ -126,7 +145,7 @@ object RingNotifications {
     fun upcoming(context: Context, upcoming: UpcomingAlarm): Notification {
         val alarm = upcoming.alarm.alarm
         val builder = NotificationCompat.Builder(context, UPCOMING)
-            .setSmallIcon(R.drawable.ic_timer)
+            .setSmallIcon(R.drawable.ic_ding)
             .setContentTitle(context.getString(R.string.upcoming_alarm))
             .setContentText(alarmTitle(context, alarm.name, alarm.minuteOfDay))
             .setWhen(upcoming.ringMs.toLong())
@@ -167,7 +186,7 @@ object RingNotifications {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         return NotificationCompat.Builder(context, RINGING)
-            .setSmallIcon(R.drawable.ic_timer)
+            .setSmallIcon(R.drawable.ic_ding)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
