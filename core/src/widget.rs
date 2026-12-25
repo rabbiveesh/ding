@@ -354,6 +354,8 @@ mod tests {
             ended_at_ms: None,
             outcome: None,
             after: None,
+            paused_ms: 0.0,
+            paused_since_ms: None,
         }
     }
 
@@ -443,6 +445,8 @@ mod tests {
             starts_at_ms: 0.0,
             ends_at_ms: ends,
             ringing,
+            paused: false,
+            left_ms: 0.0,
         }
     }
 

@@ -15,6 +15,7 @@ import app.ding.core.UpcomingAlarm
 import app.ding.ui.RingActivity
 import app.ding.ui.alarmTitle
 import app.ding.ui.displayName
+import app.ding.ui.formatLeft
 
 /** The notifications of running timers and of ringing timers and alarms. */
 object RingNotifications {
@@ -62,22 +63,44 @@ object RingNotifications {
         .setSilent(true)
         .build()
 
-    /** A timer counting down: a live countdown, +1 min and Stop. */
-    fun counting(context: Context, timer: RunningTimer): Notification = NotificationCompat.Builder(context, RUNNING)
-        .setSmallIcon(R.drawable.ic_timer)
-        .setContentTitle(displayName(timer))
-        .setUsesChronometer(true)
-        .setChronometerCountDown(true)
-        .setWhen(timer.endsAtMs.toLong())
-        .setShowWhen(true)
-        .setContentIntent(openApp(context))
-        .setGroup(GROUP)
-        .setOngoing(true)
-        .setOnlyAlertOnce(true)
-        .setSilent(true)
-        .addAction(0, context.getString(R.string.add_minute), action(context, TimerActionReceiver.ADD_MINUTE, timer))
-        .addAction(0, context.getString(R.string.stop_timer), action(context, TimerActionReceiver.STOP, timer))
-        .build()
+    /** A timer counting down: a live countdown, Pause, +1 min and Stop; or paused: its frozen time and Resume. */
+    fun counting(context: Context, timer: RunningTimer): Notification {
+        val builder = NotificationCompat.Builder(context, RUNNING)
+            .setSmallIcon(R.drawable.ic_timer)
+            .setContentTitle(displayName(timer))
+            .setContentIntent(openApp(context))
+            .setGroup(GROUP)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+        if (timer.paused) {
+            builder.setContentText(context.getString(R.string.paused_left, formatLeft(timer.leftMs)))
+                .setShowWhen(false)
+                .addAction(
+                    0,
+                    context.getString(R.string.resume_timer),
+                    action(context, TimerActionReceiver.RESUME, timer)
+                )
+        } else {
+            builder.setUsesChronometer(true)
+                .setChronometerCountDown(true)
+                .setWhen(timer.endsAtMs.toLong())
+                .setShowWhen(true)
+                .addAction(
+                    0,
+                    context.getString(R.string.pause_timer),
+                    action(context, TimerActionReceiver.PAUSE, timer)
+                )
+        }
+        return builder
+            .addAction(
+                0,
+                context.getString(R.string.add_minute),
+                action(context, TimerActionReceiver.ADD_MINUTE, timer)
+            )
+            .addAction(0, context.getString(R.string.stop_timer), action(context, TimerActionReceiver.STOP, timer))
+            .build()
+    }
 
     /** A timer whose time is up: full screen over the lock screen, until dismissed. */
     fun ringing(context: Context, timer: RunningTimer): Notification = ringingBuilder(context)

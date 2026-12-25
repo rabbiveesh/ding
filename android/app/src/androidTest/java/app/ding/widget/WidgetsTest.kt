@@ -13,6 +13,7 @@ import app.ding.core.TimerStrip
 import app.ding.core.TimersWidget
 import app.ding.core.Weekday
 import app.ding.ui.TestPhone
+import app.ding.ui.formatLeft
 import app.ding.ui.formatTimeOfDay
 import org.junit.After
 import org.junit.Test
@@ -95,7 +96,7 @@ class WidgetsTest {
             setAppWidgetSize(DpSize(300.dp, 60.dp))
             val now = phone.now()
             val ringing = TimersWidget.Ringing(
-                TimerStrip(RunningTimer("run", null, "Eggs", 420u, now - 420_000, now, true), null)
+                TimerStrip(RunningTimer("run", null, "Eggs", 420u, now - 420_000, now, true, false, 0.0), null)
             )
             provideComposable { TimersContent(ringing) }
 
@@ -112,11 +113,27 @@ class WidgetsTest {
         setAppWidgetSize(DpSize(130.dp, 60.dp))
         val now = phone.now()
         val ringing = TimersWidget.Ringing(
-            TimerStrip(RunningTimer("run", null, "Eggs", 420u, now - 420_000, now, true), null)
+            TimerStrip(RunningTimer("run", null, "Eggs", 420u, now - 420_000, now, true, false, 0.0), null)
         )
         provideComposable { TimersContent(ringing) }
 
         onNode(hasText(context.getString(R.string.times_up_shout))).assertExists()
         onNode(hasText(context.getString(R.string.dismiss_timer))).assertExists()
+    }
+
+    @Test
+    fun a_paused_timer_on_the_widget_shows_its_frozen_time_and_resume() = runGlanceAppWidgetUnitTest {
+        setContext(context)
+        setAppWidgetSize(DpSize(320.dp, 60.dp))
+        val eggs = phone.timers.addTimer("Eggs", 420u, null, phone.now())
+        val run = phone.running.start(eggs)
+        // What the widget's Pause does.
+        val paused = phone.running.pause(run.runId)
+        val shown = timersNow()
+        provideComposable { TimersContent(shown) }
+
+        onNode(hasText(context.getString(R.string.resume_timer))).assertExists()
+        onNode(hasText(context.getString(R.string.paused).uppercase())).assertExists()
+        onNode(hasTextEqualTo(formatLeft(paused.leftMs))).assertExists()
     }
 }

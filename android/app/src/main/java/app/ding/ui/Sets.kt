@@ -323,6 +323,10 @@ fun SetsScreen(
                                         onEdit = { editingTimer = TimerEditing.Existing(timer) },
                                         run = running.firstOrNull { it.timerId == timer.id },
                                         isWaiting = waiting.any { it.timerId == timer.id },
+                                        onPause = {
+                                            running.firstOrNull { it.timerId == timer.id }
+                                                ?.let { timersModel.togglePause(it) }
+                                        },
                                         onStart = {
                                             timersModel.start(timer)
                                             sayStarted(resources.getString(R.string.started_named, timer.name))
@@ -575,7 +579,8 @@ private fun TimerRow(
     isWaiting: Boolean,
     onPickVersion: (TimerClash) -> Unit,
     onEdit: () -> Unit,
-    onStart: () -> Unit
+    onStart: () -> Unit,
+    onPause: () -> Unit
 ) {
     val moveUp = stringResource(R.string.move_up)
     val moveDown = stringResource(R.string.move_down)
@@ -620,16 +625,30 @@ private fun TimerRow(
             )
             when {
                 run?.ringing == true -> RunMark(stringResource(R.string.times_up))
+                run?.paused == true -> RunMark(stringResource(R.string.paused_left, timeLeft(run)))
                 run != null -> RunMark(stringResource(R.string.running_left, countdown(run.endsAtMs)))
                 isWaiting -> RunMark(stringResource(R.string.up_next))
             }
             clash?.let { VersionsMarker { onPickVersion(it) } }
             if (isNew) NewMark()
         }
-        FilledIconButton(onClick = onStart, modifier = Modifier.size(48.dp), shape = MaterialTheme.shapes.small) {
+        // While it runs, the button pauses it (or resumes it); otherwise it starts it.
+        val pausable = run != null && !run.ringing
+        FilledIconButton(
+            onClick = if (pausable) onPause else onStart,
+            modifier = Modifier.size(48.dp),
+            shape = MaterialTheme.shapes.small
+        ) {
             Icon(
-                painterResource(R.drawable.ic_play),
-                contentDescription = stringResource(R.string.start_named, timer.name)
+                painterResource(if (pausable && run?.paused == false) R.drawable.ic_pause else R.drawable.ic_play),
+                contentDescription = stringResource(
+                    when {
+                        !pausable -> R.string.start_named
+                        run?.paused == true -> R.string.resume_named
+                        else -> R.string.pause_named
+                    },
+                    timer.name
+                )
             )
         }
     }

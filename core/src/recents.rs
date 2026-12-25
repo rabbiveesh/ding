@@ -224,6 +224,8 @@ mod tests {
             ended_at_ms: outcome.map(|_| at + f64::from(secs) * 1000.0),
             outcome,
             after: None,
+            paused_ms: 0.0,
+            paused_since_ms: None,
         }
     }
 

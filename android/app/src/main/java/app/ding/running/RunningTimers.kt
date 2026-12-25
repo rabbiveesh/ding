@@ -42,6 +42,12 @@ class RunningTimers(private val book: RunBook, private val rings: Rings) {
 
     fun addTime(runId: String, secs: UInt): RunningTimer = changing { book.addTime(runId, secs, now()) }
 
+    /** Pauses a running timer: its time stops and it doesn't ring until resumed. */
+    fun pause(runId: String): RunningTimer = changing { book.pause(runId, now()) }
+
+    /** Resumes a paused timer from what it had left. */
+    fun resume(runId: String): RunningTimer = changing { book.resume(runId, now()) }
+
     /** Stops a running timer, or dismisses a ringing one. */
     fun stop(runId: String) = changing { book.stop(runId, now()) }
 

@@ -6,8 +6,8 @@ use std::sync::Arc;
 use crate::error::DingError;
 use crate::log::{edits_of, Log};
 use crate::runs::{
-    add_time_edit, next_ring_ms, running, runs, start_edits, started_on, stop_edit, waiting, Run,
-    RunChange, RunEdit, RunError, RunningTimer, Start,
+    add_time_edit, next_ring_ms, pause_edits, resume_edits, running, runs, start_edits, started_on,
+    stop_edit, waiting, Run, RunChange, RunEdit, RunError, RunningTimer, Start,
 };
 use crate::store::ChangeStore;
 use crate::stored::RUNS;
@@ -145,6 +145,30 @@ impl RunBook {
             self.started_here(changes, &run_id)?;
             Ok((
                 edits_of(&run_id, [add_time_edit(changes, &run_id, secs, now_ms)?]),
+                (),
+            ))
+        })?;
+        self.running_one(&run_id, now_ms)
+    }
+
+    /// Pauses a running timer: its time stops counting, and it doesn't ring, until resumed.
+    pub fn pause(&self, run_id: String, now_ms: f64) -> Result<RunningTimer, DingError> {
+        self.log.save(now_ms, |changes| {
+            self.started_here(changes, &run_id)?;
+            Ok((
+                edits_of(&run_id, pause_edits(changes, &run_id, now_ms)?),
+                (),
+            ))
+        })?;
+        self.running_one(&run_id, now_ms)
+    }
+
+    /// Resumes a paused timer: it carries on from what it had left.
+    pub fn resume(&self, run_id: String, now_ms: f64) -> Result<RunningTimer, DingError> {
+        self.log.save(now_ms, |changes| {
+            self.started_here(changes, &run_id)?;
+            Ok((
+                edits_of(&run_id, resume_edits(changes, &run_id, now_ms)?),
                 (),
             ))
         })?;
@@ -327,7 +351,7 @@ mod tests {
         let started = book.start_timer(eggs(), 0.0, 0).unwrap();
 
         let reopened = RunBook::open(store, "phone".to_string()).unwrap();
-        assert_eq!(reopened.running(MINUTE), vec![started]);
+        assert_eq!(reopened.running(0.0), vec![started]);
     }
 
     #[test]
@@ -431,5 +455,91 @@ mod tests {
         let timers = crate::TimerBook::alone(store, "phone");
         assert!(timers.timers().is_empty());
         assert_eq!(timers.unreadable_saves(), 0);
+    }
+
+    fn book() -> Arc<RunBook> {
+        RunBook::open(Arc::new(MemoryStore::default()), "phone".to_string()).unwrap()
+    }
+
+    #[test]
+    fn a_paused_timer_keeps_what_it_had_left_and_never_rings_while_paused() {
+        let runs = book();
+        let eggs = runs
+            .start_one_off(Some("Eggs".to_string()), 600, 0.0, 0)
+            .unwrap();
+        // Paused after 4 minutes, with 6 left.
+        let paused = runs.pause(eggs.run_id.clone(), 4.0 * MINUTE).unwrap();
+        assert!(paused.paused);
+        assert_eq!(paused.left_ms, 6.0 * MINUTE);
+        // An hour later it still has 6 minutes, isn't ringing, and nothing is due to ring.
+        let later = runs.running(64.0 * MINUTE).remove(0);
+        assert!(later.paused && !later.ringing);
+        assert_eq!(later.left_ms, 6.0 * MINUTE);
+        assert_eq!(runs.next_ring_ms(64.0 * MINUTE), None);
+
+        let resumed = runs.resume(eggs.run_id, 64.0 * MINUTE).unwrap();
+        assert!(!resumed.paused);
+        assert_eq!(resumed.ends_at_ms, 70.0 * MINUTE);
+        assert_eq!(runs.next_ring_ms(64.0 * MINUTE), Some(70.0 * MINUTE));
+        assert!(runs.running(70.0 * MINUTE)[0].ringing);
+    }
+
+    #[test]
+    fn run_history_keeps_how_long_a_timer_was_paused() {
+        let runs = book();
+        let tea = runs.start_one_off(None, 180, 0.0, 0).unwrap();
+        runs.pause(tea.run_id.clone(), MINUTE).unwrap();
+        runs.resume(tea.run_id.clone(), 3.0 * MINUTE).unwrap();
+        runs.stop(tea.run_id, 5.0 * MINUTE).unwrap();
+        let run = runs.history().remove(0);
+        assert_eq!(run.paused_ms, 2.0 * MINUTE);
+        assert_eq!(run.ends_at_ms, 5.0 * MINUTE);
+        assert_eq!(run.outcome, Some(RunOutcome::Finished));
+    }
+
+    #[test]
+    fn the_steps_after_a_paused_step_wait_for_it() {
+        let runs = book();
+        let mix = Timer {
+            id: "mix".to_string(),
+            name: "Mix".to_string(),
+            duration_secs: 600,
+            set_id: None,
+            sound: None,
+            pinned: false,
+            position: None,
+        };
+        let rise = Timer {
+            id: "rise".to_string(),
+            name: "Rise".to_string(),
+            ..mix.clone()
+        };
+        runs.start_series(vec![mix, rise], 0.0, 0).unwrap();
+        let first = runs.running(0.0).remove(0);
+        runs.pause(first.run_id.clone(), 5.0 * MINUTE).unwrap();
+        // Long after Mix would have ended, Rise still waits; it starts 5 minutes after resuming.
+        assert_eq!(runs.waiting(30.0 * MINUTE).len(), 1);
+        assert_eq!(runs.waiting(30.0 * MINUTE)[0].starts_at_ms, 35.0 * MINUTE);
+        runs.resume(first.run_id, 30.0 * MINUTE).unwrap();
+        assert_eq!(runs.waiting(31.0 * MINUTE)[0].starts_at_ms, 35.0 * MINUTE);
+        // Mix rang at 35 and rings until dismissed; Rise is counting down.
+        let going = runs.running(36.0 * MINUTE);
+        let rise = going
+            .iter()
+            .find(|t| t.name.as_deref() == Some("Rise"))
+            .unwrap();
+        assert!(!rise.ringing);
+        assert_eq!(rise.starts_at_ms, 35.0 * MINUTE);
+    }
+
+    #[test]
+    fn a_ringing_timer_cant_be_paused_and_time_added_while_paused_counts_from_what_was_left() {
+        let runs = book();
+        let eggs = runs.start_one_off(None, 60, 0.0, 0).unwrap();
+        assert!(runs.pause(eggs.run_id.clone(), 2.0 * MINUTE).is_err());
+        let tea = runs.start_one_off(None, 600, 0.0, 0).unwrap();
+        runs.pause(tea.run_id.clone(), 5.0 * MINUTE).unwrap();
+        let more = runs.add_time(tea.run_id, 60, 30.0 * MINUTE).unwrap();
+        assert_eq!(more.left_ms, 6.0 * MINUTE);
     }
 }

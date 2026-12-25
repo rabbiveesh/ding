@@ -15,6 +15,7 @@ import androidx.glance.layout.Box
 import androidx.glance.layout.Column
 import androidx.glance.layout.fillMaxHeight
 import androidx.glance.layout.padding
+import androidx.glance.layout.width
 import androidx.glance.semantics.contentDescription
 import androidx.glance.semantics.semantics
 import androidx.glance.text.FontFamily
@@ -37,6 +38,9 @@ val KeyFace = Color(0xFF2A2B2F)
 
 val Corner = 6.dp
 
+/** The width of every action key on a strip (Pause, +1, Stop, Dismiss), so they read as one row of equals. */
+val ActionWidth = 68.dp
+
 fun text(color: Color, size: TextUnit = 13.sp, bold: Boolean = false, mono: Boolean = false) = TextStyle(
     color = ColorProvider(color),
     fontSize = size,
@@ -46,6 +50,11 @@ fun text(color: Color, size: TextUnit = 13.sp, bold: Boolean = false, mono: Bool
 
 /** The widget's card: dark, square-ish corners. */
 fun GlanceModifier.card() = background(Card).cornerRadius(Corner)
+
+/** An action key on a strip: always [ActionWidth] wide, whatever its label. */
+@Composable
+fun ActionKey(label: String, onClick: Action, face: Color = KeyFace, ink: Color = Paper, description: String? = null) =
+    Key(label, onClick, GlanceModifier.width(ActionWidth), face = face, ink = ink, description = description)
 
 /**
  * A key: a flat, square-ish button with [label] (big if [number]) and [caption] under it.

@@ -143,7 +143,12 @@ fun NowScreen(
                 )
             }
             running.forEach { timer ->
-                Running(timer, onAddMinute = { viewModel.addMinute(timer) }, onStop = { viewModel.stop(timer) })
+                Running(
+                    timer,
+                    onAddMinute = { viewModel.addMinute(timer) },
+                    onPause = { viewModel.togglePause(timer) },
+                    onStop = { viewModel.stop(timer) }
+                )
             }
             if (waiting.isNotEmpty()) UpNext(waiting, onCallOff = viewModel::callOffWaiting)
             recents.filter { it.saveSuggestion != SaveSuggestion.NONE }.forEach { recent ->
@@ -226,7 +231,7 @@ private fun nameAndLength(name: String?, secs: UInt): String =
  * under them, each half the width, so neither squeezes the countdown on a narrow phone.
  */
 @Composable
-private fun Running(timer: RunningTimer, onAddMinute: () -> Unit, onStop: () -> Unit) {
+private fun Running(timer: RunningTimer, onAddMinute: () -> Unit, onPause: () -> Unit, onStop: () -> Unit) {
     val ringing = timer.ringing
     val colors = MaterialTheme.colorScheme
     val ink = if (ringing) colors.onPrimary else colors.onSurface
@@ -246,9 +251,26 @@ private fun Running(timer: RunningTimer, onAddMinute: () -> Unit, onStop: () -> 
                 color = ink
             )
         } else {
-            BigNumber(countdown(timer.endsAtMs), BigNumbers.countdown, colors.primary)
+            val left = if (timer.paused) colors.onSurfaceVariant else colors.primary
+            BigNumber(timeLeft(timer), BigNumbers.countdown, left)
+            if (timer.paused) {
+                Text(
+                    stringResource(R.string.paused).uppercase(),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = ink
+                )
+            }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!ringing) {
+                OutlinedButton(
+                    shape = MaterialTheme.shapes.small,
+                    onClick = onPause,
+                    modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+                    border = BorderStroke(1.dp, colors.outline),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = ink)
+                ) { Text(stringResource(if (timer.paused) R.string.resume_timer else R.string.pause_timer)) }
+            }
             OutlinedButton(
                 shape = MaterialTheme.shapes.small,
                 onClick = onAddMinute,
@@ -586,6 +608,11 @@ fun CantOpenScreen(message: String) {
         Text(message, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(16.dp))
     }
 }
+
+/** The time a running timer has left: ticking, or frozen while it is paused. */
+@Composable
+internal fun timeLeft(timer: RunningTimer): String =
+    if (timer.paused) formatLeft(timer.leftMs) else countdown(timer.endsAtMs)
 
 /** The time left until [endsAtMs], ticking once a second. */
 @Composable
