@@ -1,5 +1,8 @@
 package app.ding.widget
 
+import android.graphics.Outline
+import android.graphics.Rect
+import android.os.Build
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -12,13 +15,17 @@ import androidx.glance.appwidget.GlanceRemoteViews
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.ding.R
+import app.ding.core.AlarmsWidget
 import app.ding.core.RunningTimer
 import app.ding.core.TimerKey
 import app.ding.core.TimerStrip
 import app.ding.core.TimersWidget
+import kotlin.math.hypot
+import kotlin.math.sqrt
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -40,9 +47,16 @@ class WidgetButtonsTest {
     }
 
     /** The widget drawn at [size]: each label's key (the clickable view holding it) and its width in pixels. */
-    private fun keyWidths(size: DpSize, content: @Composable () -> Unit): Map<String, Int> {
+    private fun keyWidths(size: DpSize, content: @Composable () -> Unit): Map<String, Int> =
+        keys(size, content).mapValues { it.value.at.width() }
+
+    /** A key as drawn: where it sits in the widget, and how round its corners are, in pixels. */
+    private data class DrawnKey(val at: Rect, val radius: Float)
+
+    /** The widget drawn at [size]: each label's key (the clickable view holding it). */
+    private fun keys(size: DpSize, content: @Composable () -> Unit): Map<String, DrawnKey> {
         val views = runBlocking { GlanceRemoteViews().compose(context, size) { content() }.remoteViews }
-        val widths = mutableMapOf<String, Int>()
+        val keys = mutableMapOf<String, DrawnKey>()
         instrumentation.runOnMainSync {
             val density = context.resources.displayMetrics.density
             val w = (size.width.value * density).toInt()
@@ -58,13 +72,21 @@ class WidgetButtonsTest {
                 if (view is TextView) {
                     var key: View? = view
                     while (key != null && !key.hasOnClickListeners()) key = key.parent as? View
-                    key?.let { widths[view.text.toString()] = it.width }
+                    key?.let {
+                        val at = IntArray(2).also { xy -> it.getLocationInWindow(xy) }
+                        val from = IntArray(2).also { xy -> parent.getLocationInWindow(xy) }
+                        val left = at[0] - from[0]
+                        val top = at[1] - from[1]
+                        val outline = Outline().also { o -> it.outlineProvider?.getOutline(it, o) }
+                        keys[view.text.toString()] =
+                            DrawnKey(Rect(left, top, left + it.width, top + it.height), outline.radius)
+                    }
                 }
                 if (view is ViewGroup) (0 until view.childCount).forEach { walk(view.getChildAt(it)) }
             }
             walk(parent)
         }
-        return widths
+        return keys
     }
 
     private fun assertSameWidth(widths: Map<String, Int>, vararg labels: String) {
@@ -92,6 +114,56 @@ class WidgetButtonsTest {
         val stop = context.getString(R.string.stop_timer)
         assertTrue("a \"+\" key: $plus", (plus[context.getString(R.string.plus)] ?: 0) > 0)
         assertEquals(running[stop], plus[context.getString(R.string.plus)])
+    }
+
+    /**
+     * Whether a key at [key] (its own corners rounded by [keyRadius]) lies wholly inside a widget
+     * of [width]×[height] whose corners the launcher rounds by [outer]: its rounded corners sit
+     * inside the widget's, not under them.
+     */
+    private fun insideCurve(key: Rect, keyRadius: Float, width: Int, height: Int, outer: Float): Boolean {
+        if (key.left < 0 || key.top < 0 || key.right > width || key.bottom > height) return false
+        val bulge = keyRadius * (1 - 1 / sqrt(2f))
+        return listOf(
+            key.left + bulge to key.top + bulge,
+            key.right - bulge to key.top + bulge,
+            key.left + bulge to key.bottom - bulge,
+            key.right - bulge to key.bottom - bulge
+        ).all { (x, y) ->
+            // Only within a corner's square does the curve matter.
+            val cx = x.coerceIn(outer, width - outer)
+            val cy = y.coerceIn(outer, height - outer)
+            hypot(x - cx, y - cy) <= outer + 0.5f
+        }
+    }
+
+    @Test
+    fun the_launchers_rounded_corners_cut_off_no_key_on_either_widget() {
+        assumeTrue("launchers round widgets from Android 12", Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+        val res = context.resources
+        val outer = res.getDimension(android.R.dimen.system_app_widget_background_radius)
+        val idle = TimersWidget.Keys(listOf(TimerKey("t", "Coffee", 360u, null), TimerKey(null, null, 300u, null)))
+        val alarms = AlarmsWidget(null, null, null)
+        val drawn = listOf(
+            DpSize(320.dp, 64.dp) to @Composable { TimersContent(idle) },
+            DpSize(130.dp, 64.dp) to @Composable { TimersContent(idle) },
+            DpSize(320.dp, 64.dp) to @Composable { TimersContent(TimersWidget.Counting(listOf(strip(false)))) },
+            DpSize(320.dp, 64.dp) to @Composable { TimersContent(TimersWidget.Ringing(strip(true))) },
+            DpSize(320.dp, 140.dp) to @Composable { AlarmsContent(alarms, System.currentTimeMillis().toDouble()) }
+        )
+        drawn.forEach { (size, content) ->
+            val width = (size.width.value * res.displayMetrics.density).toInt()
+            val height = (size.height.value * res.displayMetrics.density).toInt()
+            val found = keys(size, content)
+            assertTrue("keys drawn at $size", found.isNotEmpty())
+            found.forEach { (label, key) ->
+                assertTrue(
+                    "\"$label\" at ${key.at}, corners ${key.radius} px, is inside a $width×$height widget " +
+                        "rounded $outer px",
+                    insideCurve(key.at, key.radius, width, height, outer)
+                )
+            }
+        }
     }
 
     @Test

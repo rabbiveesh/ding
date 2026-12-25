@@ -89,7 +89,8 @@ class DingWidgetReceiver : GlanceAppWidgetReceiver() {
 @Composable
 fun TimersContent(shown: TimersWidget) {
     val wide = LocalSize.current.width >= TimersWidgetUi.WIDE.width
-    Box(GlanceModifier.fillMaxSize().card().padding(4.dp)) {
+    // Time's up turns the whole widget amber.
+    WidgetCard(atLeast = 4.dp, face = if (shown is TimersWidget.Ringing) Amber else Card) {
         when (shown) {
             is TimersWidget.Keys -> Keys(shown.keys.take(if (wide) WIDE_KEYS else NARROW_IDLE_KEYS))
             is TimersWidget.Counting ->
@@ -205,7 +206,7 @@ private fun Several(strips: List<TimerStrip>) {
 private fun Ringing(strip: TimerStrip, buttons: Boolean) {
     val context = LocalContext.current
     Row(
-        GlanceModifier.fillMaxSize().background(Amber).cornerRadius(Corner).padding(horizontal = 8.dp),
+        GlanceModifier.fillMaxSize().padding(start = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(GlanceModifier.defaultWeight().clickable(actionStartActivity<MainActivity>())) {
@@ -276,7 +277,7 @@ private fun keyUnit(secs: UInt): String? {
 @Composable
 fun CantOpen() {
     val context = LocalContext.current
-    Box(GlanceModifier.fillMaxSize().card().padding(8.dp), contentAlignment = Alignment.Center) {
+    WidgetCard(atLeast = 8.dp, contentAlignment = Alignment.Center) {
         Text(context.getString(R.string.widget_cant_open), style = text(Paper))
     }
 }
