@@ -71,8 +71,11 @@ class RunningNotificationTest {
         assertEquals(null, channel.sound)
         assertEquals(false, channel.shouldVibrate())
         assertTrue(NotificationCompat.isRequestPromotedOngoing(shown.notification))
-        // What the phone checks before it promotes one: ongoing, titled, no custom views, not colourised.
-        assertTrue(NotificationCompat.hasPromotableCharacteristics(shown.notification))
+        // What the phone checks before it promotes one (ongoing, titled, no custom views, not
+        // colourised): only phones with Live Updates (Android 16 on) can say.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            assertTrue(NotificationCompat.hasPromotableCharacteristics(shown.notification))
+        }
     }
 
     @Test
