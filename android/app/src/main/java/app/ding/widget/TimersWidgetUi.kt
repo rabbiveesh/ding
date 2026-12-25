@@ -2,6 +2,7 @@ package app.ding.widget
 
 import android.appwidget.AppWidgetManager
 import android.content.Context
+import android.content.Intent
 import android.os.SystemClock
 import android.text.format.DateUtils
 import android.widget.RemoteViews
@@ -23,6 +24,7 @@ import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionRunCallback
+import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
@@ -48,7 +50,7 @@ import app.ding.ui.setColor
 
 /**
  * The timers widget (4×1 by default). Idle, a row of one-tap keys: saved timers, then
- * quick-start durations. While a timer runs, its countdown with +1 and Stop; several run
+ * quick-start durations, and an amber "+" to type one in the app. While a timer runs, its countdown with +1 and Stop; several run
  * side by side; a ringing one is a solid amber "Time's up" with +1 and Dismiss. What it shows
  * is the core's ([app.ding.core.RunBook.timersWidget]), read fresh on every draw.
  */
@@ -87,9 +89,10 @@ class DingWidgetReceiver : GlanceAppWidgetReceiver() {
 @Composable
 fun TimersContent(shown: TimersWidget) {
     val wide = LocalSize.current.width >= TimersWidgetUi.WIDE.width
-    Box(GlanceModifier.fillMaxSize().card().padding(4.dp)) {
+    // Time's up turns the whole widget amber.
+    WidgetCard(atLeast = 4.dp, face = if (shown is TimersWidget.Ringing) Amber else Card) {
         when (shown) {
-            is TimersWidget.Keys -> Keys(shown.keys.take(if (wide) WIDE_KEYS else NARROW_KEYS))
+            is TimersWidget.Keys -> Keys(shown.keys.take(if (wide) WIDE_KEYS else NARROW_IDLE_KEYS))
             is TimersWidget.Counting ->
                 if (shown.timers.size == 1 || !wide) {
                     Counting(shown.timers.first(), buttons = wide)
@@ -102,13 +105,16 @@ fun TimersContent(shown: TimersWidget) {
 }
 
 private const val WIDE_KEYS = 4
-private const val NARROW_KEYS = 2
 
+/** At 2×1 idle: one timer key, beside "+". */
+private const val NARROW_IDLE_KEYS = 1
+
+/** Idle: one-tap keys, then an amber "+" that opens the app's pad to type a timer. */
 @Composable
 private fun Keys(keys: List<TimerKey>) {
+    val context = LocalContext.current
     Row(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-        keys.forEachIndexed { i, key ->
-            if (i > 0) Spacer(GlanceModifier.width(4.dp))
+        keys.forEach { key ->
             val start = key.timerId?.let { actionRunCallback<StartTimer>(actionParametersOf(TIMER to it)) }
                 ?: actionRunCallback<QuickStart>(actionParametersOf(SECS to key.secs.toInt()))
             Key(
@@ -120,7 +126,18 @@ private fun Keys(keys: List<TimerKey>) {
                 ink = key.setId?.let { setColor(it) } ?: Paper,
                 modifier = GlanceModifier.defaultWeight()
             )
+            Spacer(GlanceModifier.width(4.dp))
         }
+        Key(
+            label = context.getString(R.string.plus),
+            onClick = actionStartActivity(
+                Intent(context, MainActivity::class.java).setAction(MainActivity.NEW_TIMER)
+            ),
+            modifier = GlanceModifier.width(ActionWidth),
+            number = true,
+            filled = true,
+            description = context.getString(R.string.new_timer)
+        )
     }
 }
 
@@ -189,7 +206,7 @@ private fun Several(strips: List<TimerStrip>) {
 private fun Ringing(strip: TimerStrip, buttons: Boolean) {
     val context = LocalContext.current
     Row(
-        GlanceModifier.fillMaxSize().background(Amber).cornerRadius(Corner).padding(horizontal = 8.dp),
+        GlanceModifier.fillMaxSize().padding(start = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(GlanceModifier.defaultWeight().clickable(actionStartActivity<MainActivity>())) {
@@ -260,7 +277,7 @@ private fun keyUnit(secs: UInt): String? {
 @Composable
 fun CantOpen() {
     val context = LocalContext.current
-    Box(GlanceModifier.fillMaxSize().card().padding(8.dp), contentAlignment = Alignment.Center) {
+    WidgetCard(atLeast = 8.dp, contentAlignment = Alignment.Center) {
         Text(context.getString(R.string.widget_cant_open), style = text(Paper))
     }
 }

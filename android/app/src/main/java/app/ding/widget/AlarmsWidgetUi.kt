@@ -13,6 +13,7 @@ import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.LocalContext
 import androidx.glance.LocalSize
+import androidx.glance.action.Action
 import androidx.glance.action.ActionParameters
 import androidx.glance.action.actionParametersOf
 import androidx.glance.action.actionStartActivity
@@ -32,7 +33,6 @@ import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
-import androidx.glance.layout.padding
 import androidx.glance.layout.width
 import androidx.glance.text.Text
 import app.ding.MainActivity
@@ -83,7 +83,13 @@ fun AlarmsContent(shown: AlarmsWidget, nowMs: Double) {
     val context = LocalContext.current
     val wide = LocalSize.current.width >= AlarmsWidgetUi.WIDE.width
     val newAlarm = actionStartActivity(Intent(context, MainActivity::class.java).setAction(MainActivity.NEW_ALARM))
-    Column(GlanceModifier.fillMaxSize().card().padding(10.dp)) {
+    WidgetCard(atLeast = 10.dp) { AlarmsColumn(shown, nowMs, wide, newAlarm) }
+}
+
+@Composable
+private fun AlarmsColumn(shown: AlarmsWidget, nowMs: Double, wide: Boolean, newAlarm: Action) {
+    val context = LocalContext.current
+    Column(GlanceModifier.fillMaxSize()) {
         val next = shown.next
         if (next == null) {
             Text(
