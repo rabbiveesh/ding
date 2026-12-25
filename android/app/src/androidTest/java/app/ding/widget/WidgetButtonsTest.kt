@@ -13,6 +13,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.ding.R
 import app.ding.core.RunningTimer
+import app.ding.core.TimerKey
 import app.ding.core.TimerStrip
 import app.ding.core.TimersWidget
 import kotlinx.coroutines.runBlocking
@@ -81,6 +82,16 @@ class WidgetButtonsTest {
             context.getString(R.string.plus_one),
             context.getString(R.string.stop_timer)
         )
+    }
+
+    @Test
+    fun the_idle_plus_is_as_wide_as_stop_on_a_running_timer() {
+        val idle = TimersWidget.Keys(listOf(TimerKey(null, null, 300u, null)))
+        val plus = keyWidths(DpSize(320.dp, 64.dp)) { TimersContent(idle) }
+        val running = keyWidths(DpSize(320.dp, 64.dp)) { TimersContent(TimersWidget.Counting(listOf(strip(false)))) }
+        val stop = context.getString(R.string.stop_timer)
+        assertTrue("a \"+\" key: $plus", (plus[context.getString(R.string.plus)] ?: 0) > 0)
+        assertEquals(running[stop], plus[context.getString(R.string.plus)])
     }
 
     @Test

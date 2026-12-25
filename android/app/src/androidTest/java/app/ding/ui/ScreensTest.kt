@@ -1,9 +1,13 @@
 package app.ding.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -152,6 +156,25 @@ class ScreensTest {
         compose.onNodeWithText("7:30").assertIsDisplayed()
 
         compose.onNodeWithText(context.getString(R.string.mode_timer)).performClick()
+        compose.onNodeWithText("730").assertIsDisplayed()
+    }
+
+    @Test
+    fun the_timers_widgets_plus_opens_the_pad_in_timer_mode_even_from_alarm_mode() {
+        // Something is running, so the pad starts closed.
+        phone.running.startOneOff(null, 300u)
+        val timers = phone.timersModel()
+        val alarms = phone.alarmsModel()
+        var asked by mutableStateOf<PadAsk?>(null)
+        compose.setContent { DingTheme { NowScreen(timers, alarms, onOpenSync = {}, padAsked = asked) } }
+        compose.onNodeWithText(context.getString(R.string.mode_timer)).assertDoesNotExist()
+
+        asked = PadAsk(alarm = true, times = 1)
+        listOf("7", "3", "0").forEach { compose.onNodeWithText(it).performClick() }
+        compose.onNodeWithText("7:30").assertIsDisplayed()
+
+        asked = PadAsk(alarm = false, times = 2)
+        compose.onNodeWithText(context.getString(R.string.mode_timer)).assertIsSelected()
         compose.onNodeWithText("730").assertIsDisplayed()
     }
 

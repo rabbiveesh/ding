@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -29,6 +29,7 @@ import app.ding.ui.AlarmsViewModel
 import app.ding.ui.CantOpenScreen
 import app.ding.ui.DingTheme
 import app.ding.ui.NowScreen
+import app.ding.ui.PadAsk
 import app.ding.ui.SayItScreen
 import app.ding.ui.SetsScreen
 import app.ding.ui.SetsViewModel
@@ -39,12 +40,21 @@ import app.ding.ui.TimersViewModel
 import app.ding.ui.userMessage
 
 class MainActivity : ComponentActivity() {
-    /** How many times the app was opened to make a new alarm (the alarms widget's "+ Alarm"). */
-    private var alarmPadAsked by mutableIntStateOf(0)
+    /** The last time the app was opened to make a new timer or alarm (a widget's "+"), if it was. */
+    private var padAsked by mutableStateOf<PadAsk?>(null)
+
+    private fun askForPad(intent: Intent?) {
+        val alarm = when (intent?.action) {
+            NEW_ALARM -> true
+            NEW_TIMER -> false
+            else -> return
+        }
+        padAsked = PadAsk(alarm, (padAsked?.times ?: 0) + 1)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null && intent?.action == NEW_ALARM) alarmPadAsked++
+        if (savedInstanceState == null) askForPad(intent)
         // Ding's look is dark by design, so the system bars' icons are always light.
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
         val books = (application as DingApp).books
@@ -81,8 +91,8 @@ class MainActivity : ComponentActivity() {
                                 restoreState = true
                             }
                         }
-                        // "+ Alarm" on the widget: to Now, where the pad opens in Alarm mode.
-                        LaunchedEffect(alarmPadAsked) { if (alarmPadAsked > 0) goTo(Tab.NOW) }
+                        // A widget's "+": to Now, where the pad opens in that mode.
+                        LaunchedEffect(padAsked) { if (padAsked != null) goTo(Tab.NOW) }
                         // Each tab keeps clear of the status bar itself; the tab bar, of the navigation bar.
                         Scaffold(
                             contentWindowInsets = WindowInsets(0),
@@ -107,7 +117,7 @@ class MainActivity : ComponentActivity() {
                                         alarms,
                                         onOpenSync = { nav.navigate(SYNC) },
                                         onSayIt = { nav.navigate(SAY_IT) },
-                                        alarmPadAsked = alarmPadAsked
+                                        padAsked = padAsked
                                     )
                                 }
                                 composable(Tab.SETS.route) {
@@ -126,7 +136,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.action == NEW_ALARM) alarmPadAsked++
+        askForPad(intent)
     }
 
     // Pull what the other devices did when the app comes back; push what was done here when it goes.
@@ -146,5 +156,8 @@ class MainActivity : ComponentActivity() {
 
         /** Opens the app to make a new alarm. */
         const val NEW_ALARM = "app.ding.action.NEW_ALARM"
+
+        /** Opens the app to make a new timer: the pad, open, in Timer mode. */
+        const val NEW_TIMER = "app.ding.action.NEW_TIMER"
     }
 }

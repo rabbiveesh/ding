@@ -70,6 +70,19 @@ import kotlinx.coroutines.delay
 private const val MAX_DIGITS = 3
 
 /**
+ * The app was opened to make something new (a widget's "+"): the pad opens in Alarm mode if
+ * [alarm], else Timer mode. [times] counts the asks, so asking again (the same way) opens it again.
+ */
+data class PadAsk(val alarm: Boolean, val times: Int)
+
+/**
+ * What was typed, kept when the pad's mode changes: only what the new mode can't take goes (a
+ * timer has no leading zeros, and fewer digits than a time of day).
+ */
+fun keptDigits(digits: String, alarmMode: Boolean): String =
+    if (alarmMode) digits.take(alarmTimeDigits().toInt()) else digits.trimStart('0').take(MAX_DIGITS)
+
+/**
  * The Now tab: one-tap starts, what is running, whether to keep what was run lately, and the
  * number pad, where typing a number and Start runs a one-off timer.
  */
@@ -79,7 +92,7 @@ fun NowScreen(
     alarms: AlarmsViewModel,
     onOpenSync: () -> Unit,
     onSayIt: () -> Unit = {},
-    alarmPadAsked: Int = 0
+    padAsked: PadAsk? = null
 ) {
     val running by viewModel.running.collectAsStateWithLifecycle()
     val waiting by viewModel.waiting.collectAsStateWithLifecycle()
@@ -93,10 +106,10 @@ fun NowScreen(
     val justSet by alarms.justSet.collectAsStateWithLifecycle()
     val learnedTimes by alarms.learnedTimes.collectAsStateWithLifecycle()
     val alarmError by alarms.error.collectAsStateWithLifecycle()
-    // Opened for a new alarm (the alarms widget's "+ Alarm"): the pad, in Alarm mode.
-    LaunchedEffect(alarmPadAsked) {
-        if (alarmPadAsked > 0) {
-            alarmMode = true
+    // Opened from a widget's "+" to make a new timer or alarm: the pad, open, in that mode.
+    LaunchedEffect(padAsked) {
+        padAsked?.let {
+            alarmMode = it.alarm
             padTapped = true
         }
     }
@@ -400,6 +413,9 @@ private fun NumberPad(
     onSayIt: () -> Unit
 ) {
     var digits by rememberSaveable { mutableStateOf("") }
+    // Whichever way the mode changes (the switch, or a widget's "+"), what was typed stays:
+    // 730 minutes reads 7:30 as a time, and back.
+    LaunchedEffect(alarmMode) { digits = keptDigits(digits, alarmMode) }
     val context = LocalContext.current
     val maxDigits = if (alarmMode) alarmTimeDigits().toInt() else MAX_DIGITS
     val alarmTimes = if (alarmMode && digits.isNotEmpty()) {
@@ -427,19 +443,7 @@ private fun NumberPad(
                 listOf(false, true).forEachIndexed { i, alarm ->
                     SegmentedButton(
                         selected = alarmMode == alarm,
-                        onClick = {
-                            // What was typed stays: 730 minutes reads 7:30 as a time, and back.
-                            // Only what the other mode can't take goes (a timer has no leading
-                            // zeros, and fewer digits).
-                            if (alarmMode != alarm) {
-                                digits = if (alarm) {
-                                    digits.take(alarmTimeDigits().toInt())
-                                } else {
-                                    digits.trimStart('0').take(MAX_DIGITS)
-                                }
-                            }
-                            onAlarmMode(alarm)
-                        },
+                        onClick = { onAlarmMode(alarm) },
                         shape = SegmentedButtonDefaults.itemShape(i, 2),
                         label = { Text(stringResource(if (alarm) R.string.mode_alarm else R.string.mode_timer)) }
                     )

@@ -1,12 +1,16 @@
 package app.ding.widget
 
+import android.content.Intent
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.glance.appwidget.testing.unit.hasStartActivityClickAction
 import androidx.glance.appwidget.testing.unit.runGlanceAppWidgetUnitTest
+import androidx.glance.testing.unit.hasContentDescriptionEqualTo
 import androidx.glance.testing.unit.hasText
 import androidx.glance.testing.unit.hasTextEqualTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import app.ding.MainActivity
 import app.ding.R
 import app.ding.core.RunningTimer
 import app.ding.core.TimerStrip
@@ -46,6 +50,32 @@ class WidgetsTest {
     }
 
     @Test
+    fun with_nothing_running_the_timers_widget_offers_plus_to_type_a_timer_in_the_app() = runGlanceAppWidgetUnitTest {
+        setContext(context)
+        setAppWidgetSize(DpSize(300.dp, 60.dp))
+        val shown = timersNow()
+        provideComposable { TimersContent(shown) }
+
+        val newTimer = Intent(context, MainActivity::class.java).setAction(MainActivity.NEW_TIMER)
+        onNode(
+            hasContentDescriptionEqualTo(context.getString(R.string.new_timer)) and
+                hasStartActivityClickAction(newTimer)
+        ).assertExists()
+    }
+
+    @Test
+    fun at_two_by_one_the_idle_timers_widget_still_offers_plus() = runGlanceAppWidgetUnitTest {
+        setContext(context)
+        setAppWidgetSize(DpSize(130.dp, 60.dp))
+        phone.timers.addTimer("Eggs", 420u, null, phone.now())
+        val shown = timersNow()
+        provideComposable { TimersContent(shown) }
+
+        onNode(hasText("Eggs")).assertExists()
+        onNode(hasContentDescriptionEqualTo(context.getString(R.string.new_timer))).assertExists()
+    }
+
+    @Test
     fun after_a_timer_starts_the_timers_widget_shows_its_countdown_with_stop() = runGlanceAppWidgetUnitTest {
         setContext(context)
         setAppWidgetSize(DpSize(300.dp, 60.dp))
@@ -57,6 +87,8 @@ class WidgetsTest {
 
         onNode(hasText(context.getString(R.string.stop_timer))).assertExists()
         onNode(hasText(context.getString(R.string.plus_one))).assertExists()
+        // "+" is only for when nothing runs.
+        onNode(hasContentDescriptionEqualTo(context.getString(R.string.new_timer))).assertDoesNotExist()
     }
 
     private val seven = (7 * 60).toUShort()
