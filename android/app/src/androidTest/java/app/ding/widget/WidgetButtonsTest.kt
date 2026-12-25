@@ -73,10 +73,16 @@ class WidgetButtonsTest {
                     var key: View? = view
                     while (key != null && !key.hasOnClickListeners()) key = key.parent as? View
                     key?.let {
-                        val at = IntArray(2).also { xy -> it.getLocationInWindow(xy) }
-                        val from = IntArray(2).also { xy -> parent.getLocationInWindow(xy) }
-                        val left = at[0] - from[0]
-                        val top = at[1] - from[1]
+                        // Where it sits in the widget: its offsets summed up to the widget (the views
+                        // aren't in a window, so the window can't say).
+                        var left = 0
+                        var top = 0
+                        var v: View? = it
+                        while (v != null && v !== parent) {
+                            left += v.left
+                            top += v.top
+                            v = v.parent as? View
+                        }
                         val outline = Outline().also { o -> it.outlineProvider?.getOutline(it, o) }
                         keys[view.text.toString()] =
                             DrawnKey(Rect(left, top, left + it.width, top + it.height), outline.radius)
