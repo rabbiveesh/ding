@@ -29,7 +29,7 @@ class PhoneAlarms(private val book: AlarmBook, private val rings: Rings) {
     fun delete(id: String) = changing { book.deleteAlarm(id, now()) }
 
     /** Whether the alarm rings on this phone; other phones are untouched. */
-    fun setRingHere(id: String, on: Boolean) = changing { book.setRingHere(id, on, now()) }
+    fun setRingHere(id: String, on: Boolean) = changing { book.setRingHere(id, on, now(), phoneTimeZone()) }
 
     /** "Skip once": the alarm's next ring doesn't happen; it rings as usual after. */
     fun skipOnce(id: String) = changing { book.skipOnce(id, now(), phoneTimeZone()) }
