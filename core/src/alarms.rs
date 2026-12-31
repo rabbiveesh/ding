@@ -317,6 +317,20 @@ pub fn goes_after_ringing(alarm: &Alarm) -> bool {
     alarm.weekdays.is_empty() && alarm.set_id.is_none()
 }
 
+/// The edits that let a one-time alarm switched on again at `now_ms` ring: a day it was
+/// given that has passed (or whose ring has) goes, so it rings at its next time of day.
+/// Nothing for an alarm that repeats or still has its ring to come.
+pub fn day_passed_edits(alarm: &Alarm, now_ms: f64, tz: &TimeZone) -> Vec<Edit<AlarmEdit>> {
+    let passed = alarm.weekdays.is_empty()
+        && alarm.on_day.is_some()
+        && next_ring(alarm, now_ms, now_ms, tz).is_none();
+    if passed {
+        vec![Edit::Set(AlarmEdit::OnDay(None))]
+    } else {
+        Vec::new()
+    }
+}
+
 /// The edits for "Skip once": the alarm's ring at `ring_ms` (its next one) doesn't happen,
 /// and it rings as usual after that. Only a repeating alarm has a ring to skip; one that
 /// rings once is switched off instead.

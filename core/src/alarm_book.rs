@@ -12,9 +12,9 @@ use crate::alarm_here::{
 };
 use crate::alarm_times::{learned_times, AlarmTime, LearnRules};
 use crate::alarms::{
-    alarm_clashes, alarm_edits, alarms, alarms_deleted_while_edited, checked, goes_after_ringing,
-    next_ring, skip_edits, skipped_ring, unskip_edits, Alarm, AlarmClash, AlarmEdit, AlarmError,
-    Day,
+    alarm_clashes, alarm_edits, alarms, alarms_deleted_while_edited, checked, day_passed_edits,
+    goes_after_ringing, next_ring, skip_edits, skipped_ring, unskip_edits, Alarm, AlarmClash,
+    AlarmEdit, AlarmError, Day,
 };
 use crate::error::DingError;
 use crate::log::{edits_of, Log};
@@ -30,7 +30,9 @@ use crate::widget::{alarms_widget, AlarmsWidget};
 #[derive(uniffi::Record, Clone, Debug, PartialEq)]
 pub struct AlarmOnPhone {
     pub alarm: Alarm,
-    /// Whether it rings on this phone.
+    /// Whether it rings on this phone: switched on here, with a ring still to come or ringing
+    /// now. A one-time alarm that has rung (and stays, being in a set) is off until switched
+    /// on again.
     pub ring_here: bool,
     /// When it next rings here, if it does.
     pub next_ring_ms: Option<f64>,
@@ -132,9 +134,11 @@ impl AlarmBook {
             .into_iter()
             .map(|alarm| {
                 let mine = here.get(&alarm.id).cloned().unwrap_or_default();
+                let next_ring_ms = next_ring_here(&alarm, &mine, now_ms, &tz);
                 AlarmOnPhone {
-                    ring_here: mine.ring_here,
-                    next_ring_ms: next_ring_here(&alarm, &mine, now_ms, &tz),
+                    ring_here: next_ring_ms.is_some()
+                        || ringing_since(&alarm, &mine, now_ms, &tz).is_some(),
+                    next_ring_ms,
                     skipped_ring_ms: skipped_ring(&alarm, now_ms, &tz),
                     can_skip: !alarm.weekdays.is_empty(),
                     alarm,
@@ -274,8 +278,27 @@ impl AlarmBook {
         self.save_here(&id, vec![HereEdit::NoticeDismissedFor(ring_ms)], at_ms)
     }
 
-    /// Switches ringing for an alarm on this phone on or off. Only this phone is affected.
-    pub fn set_ring_here(&self, id: String, on: bool, at_ms: f64) -> Result<(), DingError> {
+    /// Switches ringing for an alarm on this phone on or off. Only this phone is affected,
+    /// except that switching on a one-time alarm whose day has passed drops that day, so it
+    /// rings at its next time of day (the day is past for every phone).
+    pub fn set_ring_here(
+        &self,
+        id: String,
+        on: bool,
+        at_ms: f64,
+        time_zone: String,
+    ) -> Result<(), DingError> {
+        if on {
+            let tz = zone(&time_zone);
+            self.alarms.save(at_ms, |changes| {
+                let edits = alarms(changes)
+                    .into_iter()
+                    .find(|a| a.id == id)
+                    .map(|alarm| day_passed_edits(&alarm, at_ms, &tz))
+                    .unwrap_or_default();
+                Ok((edits_of(&id, edits), ()))
+            })?;
+        }
         self.save_here(&id, ring_here_edits(on, at_ms), at_ms)
     }
 
@@ -459,7 +482,8 @@ mod tests {
         let (_, mine) = open(store, "my-phone");
         assert!(!mine.alarms(0.0, UTC.to_string())[0].ring_here);
         assert!(mine.ringing(SEVEN, UTC.to_string()).is_empty());
-        mine.set_ring_here(wake.id, true, 0.0).unwrap();
+        mine.set_ring_here(wake.id, true, 0.0, UTC.to_string())
+            .unwrap();
         assert_eq!(mine.ringing(SEVEN, UTC.to_string()).len(), 1);
     }
 
@@ -528,7 +552,9 @@ mod tests {
 
         // The skip is part of the alarm, so another phone that rings it skips it too.
         let (_, other) = open(store, "other-phone");
-        other.set_ring_here(wake.id.clone(), true, MINUTE).unwrap();
+        other
+            .set_ring_here(wake.id.clone(), true, MINUTE, UTC.to_string())
+            .unwrap();
         assert!(other.ringing(SEVEN, UTC.to_string()).is_empty());
         assert_eq!(
             other.ringing(SEVEN + DAY, UTC.to_string())[0].alarm_id,
@@ -585,6 +611,90 @@ mod tests {
             .map(|a| a.alarm.id)
             .collect();
         assert_eq!(left, vec![kept.id]);
+    }
+
+    fn one_time_in_a_set(sets: &SetBook, alarms: &AlarmBook, on_day: Option<Day>) -> Alarm {
+        let mornings = sets
+            .add_set(
+                "Mornings".to_string(),
+                Sound::PhoneAlarm,
+                crate::ring::Vibration::Standard,
+                0.0,
+            )
+            .unwrap();
+        alarms
+            .add_alarm(None, 7 * 60, vec![], on_day, Some(mornings.id), None, 0.0)
+            .unwrap()
+    }
+
+    fn on_here(alarms: &AlarmBook, id: &str, now_ms: f64) -> bool {
+        alarms
+            .alarms(now_ms, UTC.to_string())
+            .into_iter()
+            .find(|a| a.alarm.id == id)
+            .unwrap()
+            .ring_here
+    }
+
+    #[test]
+    fn a_one_time_alarm_in_a_set_switches_itself_off_once_it_has_rung() {
+        let (sets, alarms) = open(Arc::new(MemoryStore::default()), "phone");
+        let once = one_time_in_a_set(&sets, &alarms, None);
+        assert!(on_here(&alarms, &once.id, MINUTE));
+        // Still on while it rings, so the switch doesn't flip under the user's finger.
+        assert!(on_here(&alarms, &once.id, SEVEN + MINUTE));
+        alarms.dismiss(once.id.clone(), SEVEN + MINUTE).unwrap();
+        assert!(!on_here(&alarms, &once.id, SEVEN + MINUTE));
+    }
+
+    #[test]
+    fn a_one_time_alarm_in_a_set_missed_while_the_phone_was_off_is_off_too() {
+        let (sets, alarms) = open(Arc::new(MemoryStore::default()), "phone");
+        let once = one_time_in_a_set(&sets, &alarms, None);
+        let later = SEVEN + 60.0 * MINUTE;
+        alarms.skip_missed(later, UTC.to_string()).unwrap();
+        assert!(!on_here(&alarms, &once.id, later));
+    }
+
+    #[test]
+    fn switching_a_rung_one_time_alarm_back_on_rings_it_at_its_next_time() {
+        let (sets, alarms) = open(Arc::new(MemoryStore::default()), "phone");
+        let once = one_time_in_a_set(&sets, &alarms, None);
+        alarms.dismiss(once.id.clone(), SEVEN + MINUTE).unwrap();
+        let noon = 12.0 * 60.0 * MINUTE;
+        alarms
+            .set_ring_here(once.id.clone(), true, noon, UTC.to_string())
+            .unwrap();
+        assert!(on_here(&alarms, &once.id, noon));
+        assert_eq!(
+            alarms.next_ring_ms(noon, UTC.to_string()),
+            Some(DAY + SEVEN)
+        );
+    }
+
+    #[test]
+    fn switching_back_on_a_one_time_alarm_whose_day_has_passed_rings_it_at_its_next_time() {
+        let (sets, alarms) = open(Arc::new(MemoryStore::default()), "phone");
+        // 1 January 1970 is the day the clock starts on in these tests.
+        let first = Day {
+            year: 1970,
+            month: 1,
+            day: 2,
+        };
+        let once = one_time_in_a_set(&sets, &alarms, Some(first));
+        alarms
+            .dismiss(once.id.clone(), DAY + SEVEN + MINUTE)
+            .unwrap();
+        let later = 3.0 * DAY;
+        assert!(!on_here(&alarms, &once.id, later));
+        alarms
+            .set_ring_here(once.id.clone(), true, later, UTC.to_string())
+            .unwrap();
+        assert!(on_here(&alarms, &once.id, later));
+        assert_eq!(
+            alarms.next_ring_ms(later, UTC.to_string()),
+            Some(later + SEVEN)
+        );
     }
 
     #[test]
