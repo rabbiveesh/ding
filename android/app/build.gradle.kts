@@ -149,6 +149,8 @@ dependencies {
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.auth)
     implementation(libs.firebase.firestore)
+    // Timers the household sends arrive as pushes.
+    implementation(libs.firebase.messaging)
     // App Check: the debug provider for debug builds; Play Integrity once the app is on Play.
     debugImplementation(libs.firebase.appcheck.debug)
     releaseImplementation(libs.firebase.appcheck.playintegrity)

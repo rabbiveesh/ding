@@ -75,6 +75,9 @@ import kotlinx.coroutines.delay
  */
 data class PadAsk(val alarm: Boolean, val times: Int)
 
+/** How long the note on a send stays up. */
+private const val SEND_NOTE_MS = 5_000L
+
 /**
  * The Now tab: one-tap starts, what is running, whether to keep what was run lately, and the
  * number pad, where typing a number and Start runs a one-off timer.
@@ -93,6 +96,8 @@ fun NowScreen(
     val sets by viewModel.sets.collectAsStateWithLifecycle()
     val oneTaps by viewModel.oneTaps.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
+    val canSend by viewModel.canSend.collectAsStateWithLifecycle()
+    val sendNote by viewModel.sendNote.collectAsStateWithLifecycle()
     var naming by remember { mutableStateOf<Pair<Recent, String?>?>(null) }
     var padTapped by rememberSaveable { mutableStateOf(false) }
     var alarmMode by rememberSaveable { mutableStateOf(false) }
@@ -136,6 +141,14 @@ fun NowScreen(
                 Text(pluralStringResource(R.plurals.unreadable_saves, it, it))
             }
             (error ?: alarmError)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            sendNote?.let { note ->
+                Text(stringResource(note))
+                // Said once, then it goes.
+                LaunchedEffect(note) {
+                    delay(SEND_NOTE_MS)
+                    viewModel.sendNoteSeen()
+                }
+            }
             justSet?.let { set ->
                 AlarmSetCard(
                     set,
@@ -152,7 +165,8 @@ fun NowScreen(
                     timer,
                     onAddMinute = { viewModel.addMinute(timer) },
                     onPause = { viewModel.togglePause(timer) },
-                    onStop = { viewModel.stop(timer) }
+                    onStop = { viewModel.stop(timer) },
+                    onSend = { viewModel.send(timer) }.takeIf { canSend && !timer.ringing }
                 )
             }
             if (waiting.isNotEmpty()) UpNext(waiting, onCallOff = viewModel::callOffWaiting)
@@ -236,7 +250,13 @@ private fun nameAndLength(name: String?, secs: UInt): String =
  * under them, each half the width, so neither squeezes the countdown on a narrow phone.
  */
 @Composable
-private fun Running(timer: RunningTimer, onAddMinute: () -> Unit, onPause: () -> Unit, onStop: () -> Unit) {
+private fun Running(
+    timer: RunningTimer,
+    onAddMinute: () -> Unit,
+    onPause: () -> Unit,
+    onStop: () -> Unit,
+    onSend: (() -> Unit)? = null
+) {
     val ringing = timer.ringing
     val colors = MaterialTheme.colorScheme
     val ink = if (ringing) colors.onPrimary else colors.onSurface
@@ -248,7 +268,24 @@ private fun Running(timer: RunningTimer, onAddMinute: () -> Unit, onPause: () ->
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text(displayName(timer), style = MaterialTheme.typography.titleMedium, color = ink)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                displayName(timer),
+                style = MaterialTheme.typography.titleMedium,
+                color = ink,
+                modifier = Modifier.weight(1f)
+            )
+            // To the household: it carries on on their phone too, if they take it.
+            onSend?.let {
+                IconButton(onClick = it) {
+                    Icon(
+                        painterResource(R.drawable.ic_send),
+                        contentDescription = stringResource(R.string.send_timer, displayName(timer)),
+                        tint = ink
+                    )
+                }
+            }
+        }
         if (ringing) {
             Text(
                 stringResource(R.string.times_up).uppercase(),
@@ -416,10 +453,12 @@ private fun NumberPad(
         if (!alarmMode) {
             when (val typed = typeTimerDigit(digits, digit.toUByte())) {
                 is TimerTyped.Minutes -> digits = typed.digits
+
                 is TimerTyped.Time -> {
                     digits = typed.digits
                     onAlarmMode(true)
                 }
+
                 TimerTyped.Refused -> {}
             }
         } else if (digits.length < alarmTimeDigits().toInt()) {

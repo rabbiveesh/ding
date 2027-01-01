@@ -65,9 +65,10 @@ Two home screen widgets in the app's kitchen-dial look (dark card, amber accent,
 - A household is shared with a second person, invited by email (the email of their Google account, on the Sync screen). Sets are private by default and can be shared (a switch in the set's editor). Either person can stop sharing, which leaves the household.
 - Sets can move between private and shared in either direction. Moving to shared: the other person sees it appear. Moving to private: it disappears from their view; their run history is kept.
 - A set of the user's still shared with a household they are no longer in (for example one they started alone before joining someone else's) moves to the household they are in, or back to private.
-- No push notifications. A subtle badge marks new or changed content from the other person and auto-dismisses once seen: a "New" mark on the timer, set or alarm when its screen is opened (the mark stays until the screen is next opened), and a dot on the Sets tab while something there is new.
+- **Send a running timer to the household.** A timer counting down (or paused) on Now has a Send button, shown while the user is in a household. The other person's phones get a push at once, even with Ding closed: "<name> sent you a timer", its name and its countdown going, with "Take it". Taking it starts it on their phone from where the countdown is, ringing when the sender's does (a paused one stays paused, with what it had left). From then on the two are separate timers: time added, a pause or a stop on one phone doesn't change the other. The offer goes away by itself once the timer would have rung (a paused one's after 12 hours), and only taking it leaves a trace: the run it starts, in the taker's history. A timer that is ringing, or a step of a series not yet started, can't be sent. If the taker can see the saved timer it is a run of (it is in a shared set), their run counts as a run of that timer and rings with its sound; otherwise it rings with the phone's alarm sound. The push goes through Ding's relay (§9), so nothing polls the cloud for it. What is offered and what taking it starts is the core's (`core/src/sent_timers.rs`).
+- No other push notifications. A subtle badge marks new or changed content from the other person and auto-dismisses once seen: a "New" mark on the timer, set or alarm when its screen is opened (the mark stays until the screen is next opened), and a dot on the Sets tab while something there is new.
 - A timer or alarm moved out of a shared set by one person becomes theirs and leaves the other's view, like a set taken back to private.
-- Running timers are local only (not shared live): a run started on another phone shows up there as history once it syncs, and never rings here.
+- Running timers are local only (not shared live): a run started on another phone shows up there as history once it syncs, and never rings here, unless it was sent to this phone and taken (above).
 - Sync is optional: signing in with Google (on the Sync screen) turns it on, signing out turns it off, and the phone keeps everything either way.
 
 ## 7. Custom sounds
@@ -93,6 +94,7 @@ Every edit is a change in an append-only log (change-graph), so offline edits me
 - No Cloud Storage (it needs Blaze); sounds live in Firestore (§7).
 - Anyone can sign in with Google (no allowlist). Access rules give each user only their own data and the households they belong to.
 - Protecting the shared free quota: App Check; a per-user byte cap on uploads, enforced in the access rules by a usage counter that each upload must raise in the same write (the cap is configuration); a per-user write rate limit in the rules.
+- **The relay.** Pushes (sent timers, §6) need a server holding a key, which Firebase only offers on Blaze (Cloud Functions). So a small Cloudflare Worker on its free plan sends them (`relay/`): no card, so it can't bill either. It checks the sender's sign-in, reads the household as the sender (so the access rules decide), rate-limits each person, and its key can only send pushes. Setup: `docs/firebase-setup.md`.
 - A paid tier (e.g. bigger upload caps) only if real outside users appear: it would need Play billing and a server, which means Blaze.
 
 ## 10. Distribution
@@ -108,4 +110,4 @@ Every edit is a change in an append-only log (change-graph), so offline edits me
 
 ## Non-goals
 
-Stopwatch, Wear OS, live shared running timers.
+Stopwatch, Wear OS, live shared running timers (a sent timer is a copy that carries on by itself, not one timer on two phones).

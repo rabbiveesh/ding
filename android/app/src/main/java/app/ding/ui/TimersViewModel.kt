@@ -2,6 +2,7 @@ package app.ding.ui
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.ding.R
 import app.ding.core.DingException
 import app.ding.core.Kind
 import app.ding.core.OneTap
@@ -19,6 +20,7 @@ import app.ding.core.TimerVersion
 import app.ding.core.oneTaps as oneTapRow
 import app.ding.running.Rings
 import app.ding.running.RunningTimers
+import app.ding.sync.SentTimers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -37,8 +39,16 @@ class TimersViewModel(
     private val rings: Rings,
     private val recentBook: RecentBook,
     private val sharing: Sharing,
-    tookIn: Flow<Long>
+    tookIn: Flow<Long>,
+    private val household: Household = Household.NONE
 ) : ViewModel() {
+    /** Sending running timers to the household, as the app reaches it. */
+    class Household(val canSend: () -> Boolean, val send: suspend (RunningTimer) -> SentTimers.Outcome) {
+        companion object {
+            val NONE = Household({ false }, { SentTimers.Outcome.NoHousehold })
+        }
+    }
+
     private val _timers = MutableStateFlow(book.timers())
     val timers: StateFlow<List<Timer>> = _timers.asStateFlow()
 
@@ -181,6 +191,45 @@ class TimersViewModel(
         if (timer.paused) runs.resume(timer.runId) else runs.pause(timer.runId)
     }
 
+    private val _canSend = MutableStateFlow(household.canSend())
+
+    /** Whether running timers can be sent to a household (signed in, and in one). */
+    val canSend: StateFlow<Boolean> = _canSend.asStateFlow()
+
+    private val _sendNote = MutableStateFlow<Int?>(null)
+
+    /** How the last send went, as a string resource to show; none before one, or once read. */
+    val sendNote: StateFlow<Int?> = _sendNote.asStateFlow()
+
+    /** Sends a running timer to the household: it shows on their phones, to take. */
+    fun send(timer: RunningTimer) {
+        viewModelScope.launch {
+            _sendNote.value = when (val outcome = household.send(timer)) {
+                is SentTimers.Outcome.Sent -> if (outcome.phones >
+                    0
+                ) {
+                    R.string.timer_sent
+                } else {
+                    R.string.timer_sent_nowhere
+                }
+
+                SentTimers.Outcome.NoHousehold -> R.string.timer_send_no_household
+
+                SentTimers.Outcome.Offline -> R.string.timer_send_offline
+
+                is SentTimers.Outcome.Refused -> {
+                    _error.value = outcome.message
+                    null
+                }
+            }
+        }
+    }
+
+    /** The note on the last send has been seen. */
+    fun sendNoteSeen() {
+        _sendNote.value = null
+    }
+
     /** Stops a running timer, or dismisses a ringing one. */
     fun stop(timer: RunningTimer) = edit { runs.stop(timer.runId) }
 
@@ -208,6 +257,7 @@ class TimersViewModel(
         // Other phones' saves arrived: read everything again.
         viewModelScope.launch {
             tookIn.collect {
+                _canSend.value = household.canSend()
                 refreshSets()
                 answers.value++
                 readTimers()

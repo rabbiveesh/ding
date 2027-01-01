@@ -216,6 +216,16 @@
     <string name="resume_timer">Resume</string>
     <string name="pause_named">Pause %1$s</string>
     <string name="resume_named">Resume %1$s</string>
+    <!-- Sending a running timer to the household -->
+    <string name="send_timer">Send %1$s to your household</string>
+    <string name="timer_sent">Sent. It\'s on their phone now.</string>
+    <string name="timer_sent_nowhere">Sent, but nobody else in your household has Ding signed in yet.</string>
+    <string name="timer_send_no_household">Sign in and share a household on the Sync screen to send timers.</string>
+    <string name="timer_send_offline">Couldn\'t send it. Check the connection and try again.</string>
+    <string name="channel_offers">Timers sent to you</string>
+    <string name="offer_title">%1$s sent you a timer</string>
+    <string name="offer_paused">%1$s, paused with %2$s left</string>
+    <string name="take_timer">Take it</string>
     <string name="open_mark" translatable="false">+</string>
     <string name="close_mark" translatable="false">−</string>
     <string name="summary_separator" translatable="false">" · "</string>

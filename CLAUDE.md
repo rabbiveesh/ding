@@ -26,6 +26,7 @@ The short way leads to more dead kittens. Prefer the properly typed, tested, mai
 - **Cloud boundary: `Cloud`**, a second trait defined in Rust (`core/src/cloud.rs`) and implemented in Kotlin over Firestore (`FirestoreCloud`). It only moves bundles of stored entries (`core/src/bundle.rs`) to and from a space (a user's own, or a household's), read on from a cursor, since reading the cloud costs quota per document. What goes to which space, and what each space already holds, is decided in Rust (`core/src/sync.rs`); sync copies entries between `ChangeStore` and `Cloud` unchanged, and the books take them in with `reload`. `syncs()` in `core/src/stored.rs` says which kinds sync; `alarms-here:` and sync's own `synced:` state never leave the phone. Audio goes as pieces under 1 MB (`add_piece`/`pieces`), stored once per space and checked against its hash on arrival. Which space gets what is `core/src/routes.rs`; who sees what is `core/src/sharing.rs`.
 - **App: Kotlin + Jetpack Compose** (`android/`), only for what must be native: UI, exact timers and alarms (`AlarmManager.setAlarmClock`), the full-screen alert, the foreground service, the Glance widget, ringing (Media3 ExoPlayer, which plays clips) and sound import (Media3 Transformer, to Opus).
 - **Sync: Firebase on the free Spark plan, never Blaze.** Google sign-in, Cloud Firestore through the Firebase Android SDK. No Cloud Storage: sounds are compressed (Opus) and sliced into Firestore documents, addressed by their hash. Access rules give each user their own data and their households'; a per-user byte cap and a write rate limit protect the shared free quota. Sync is debounced: edits are stored on the phone at once and pushed when the app is backgrounded or after a quiet period; pulls happen on start and on return to the foreground.
+- **Relay: a Cloudflare Worker** (`relay/`, TypeScript, free plan) sends the one kind of push Ding has, a running timer sent to the household, since FCM needs a server and Cloud Functions need Blaze. It checks the sender with jose, reads the household as the sender, and knows nothing of timers: the message is the core's (`core/src/sent_timers.rs`).
 - **AI (Claude API): keep it to a minimum**, since every call costs money.
 
 ## Checks before every push
@@ -33,6 +34,7 @@ The short way leads to more dead kittens. Prefer the properly typed, tested, mai
 ```sh
 cd core && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 cd android && ./gradlew ktlintCheck lint testDebugUnitTest assembleDebug
+cd relay && npm ci && npm run check && npm test   # the push relay
 cd firebase && npm ci && npm test   # the Firestore access rules, against the emulator (needs Java)
 cd firebase && npm run test:android # the app's cloud code and screens on an Android emulator (ANDROID_SERIAL=emulator-5554 if a phone is connected too)
 ```

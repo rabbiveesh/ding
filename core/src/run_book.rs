@@ -9,6 +9,7 @@ use crate::runs::{
     add_time_edit, next_ring_ms, pause_edits, resume_edits, running, runs, start_edits, started_on,
     stop_edit, waiting, Run, RunChange, RunEdit, RunError, RunningTimer, Start,
 };
+use crate::sent_timers::{send, take_edits, SentTimer};
 use crate::store::ChangeStore;
 use crate::stored::RUNS;
 use crate::timers::Timer;
@@ -203,6 +204,34 @@ impl RunBook {
         )
     }
 
+    /// The offer of the running timer `run_id` to the household, sent by `from` at `now_ms`.
+    /// Only a timer counting down or paused, started on this phone, can be sent.
+    pub fn send(&self, run_id: String, from: String, now_ms: f64) -> Result<SentTimer, DingError> {
+        let timer = self.running_one(&run_id, now_ms)?;
+        Ok(send(
+            &timer,
+            &from,
+            uuid::Uuid::new_v4().to_string(),
+            now_ms,
+        )?)
+    }
+
+    /// Takes a timer sent by the household at `now_ms`: it carries on here as a run of this
+    /// phone's own, ringing when the sent one does (or paused with what it had left).
+    /// `seen` is the saved timer it is a run of, if this phone can see it.
+    pub fn take(
+        &self,
+        sent: SentTimer,
+        seen: Option<Timer>,
+        now_ms: f64,
+        utc_offset_mins: i32,
+    ) -> Result<RunningTimer, DingError> {
+        let id = uuid::Uuid::new_v4().to_string();
+        let edits = take_edits(&sent, seen.as_ref(), now_ms, utc_offset_mins)?;
+        self.log.save(now_ms, |_| Ok((edits_of(&id, edits), ())))?;
+        self.running_one(&id, now_ms)
+    }
+
     /// Every run, newest first.
     pub fn history(&self) -> Vec<Run> {
         self.log.read(runs)
@@ -283,6 +312,35 @@ mod tests {
         )
         .unwrap();
         Arc::into_inner(book).unwrap()
+    }
+
+    #[test]
+    fn a_timer_sent_to_the_household_carries_on_on_the_other_phone() {
+        let here = RunBook::open(Arc::new(MemoryStore::default()), "phone".to_string()).unwrap();
+        let there = RunBook::open(Arc::new(MemoryStore::default()), "other".to_string()).unwrap();
+        let eggs_run = here.start_timer(eggs(), 0.0, 0).unwrap();
+        let sent = here
+            .send(eggs_run.run_id.clone(), "Sender".to_string(), 2.0 * MINUTE)
+            .unwrap();
+        let message = crate::sent_timer_message(sent);
+        let arrived = crate::read_sent_timer(message).unwrap();
+        let taken = there.take(arrived, Some(eggs()), 3.0 * MINUTE, 0).unwrap();
+        assert_eq!(taken.ends_at_ms, 7.0 * MINUTE);
+        assert_eq!(taken.timer_id.as_deref(), Some("t1"));
+        // Each phone's run is its own from then on.
+        there.stop(taken.run_id.clone(), 4.0 * MINUTE).unwrap();
+        assert!(there.running(4.0 * MINUTE).is_empty());
+        assert_eq!(here.running(4.0 * MINUTE).len(), 1);
+    }
+
+    #[test]
+    fn only_a_timer_going_on_this_phone_can_be_sent() {
+        let here = RunBook::open(Arc::new(MemoryStore::default()), "phone".to_string()).unwrap();
+        let run = here.start_timer(eggs(), 0.0, 0).unwrap();
+        here.stop(run.run_id.clone(), MINUTE).unwrap();
+        assert!(here
+            .send(run.run_id, "Sender".to_string(), 2.0 * MINUTE)
+            .is_err());
     }
 
     #[test]

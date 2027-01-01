@@ -99,6 +99,11 @@ cd firebase && npx firebase-tools deploy --only firestore:rules --project ding-2
   (uid to email). Each person adds or removes only themselves; joining needs an invite.
 - `households/{id}/bundles/{id}`: the saves of what is shared with the household (sets
   shared with it, their timers and alarms and runs), plus whose each device is. Members only.
+- `households/{id}/devices/{device id}`: where the household can push timers to each
+  member's phone: `uid` (whose phone) and `token` (its Firebase Cloud Messaging token).
+  Members read them; each person writes, replaces and removes only their own, and each
+  write counts as an upload of no bytes. Written by sync when the token or the households
+  change.
 - `invites/{email}`: an invite to join a household, by the invitee's email in lower case:
   `household`, `from` (uid), `fromEmail`. One waits per invitee; the invitee or the sender
   can delete it.
@@ -106,6 +111,35 @@ cd firebase && npx firebase-tools deploy --only firestore:rules --project ding-2
   `bytes`, `last` (the upload that last raised it), `windowStart` and `writes` (uploads in
   the current hour, counted from the window's start by the server's clock). Starting a
   household and inviting count as uploads of no bytes.
+
+## The relay: sending a running timer to the household
+
+A timer sent to the household arrives as a push (Firebase Cloud Messaging). FCM can only be
+sent by a server holding a service account key, and Cloud Functions need the Blaze plan, so
+a small Cloudflare Worker does it (`relay/`, on Cloudflare's free plan: no card, and it can't
+bill). It checks the sender's Firebase ID token with jose, reads the household and its
+phones from Firestore **as the sender** (their own ID token, so the access rules decide who
+is in it), and pushes the timer to the other members' phones. Its service account can only
+send pushes; it never reads or writes data. Each person can send 10 timers a minute.
+
+Once, on the laptop:
+
+1. A service account that may only send pushes: Google Cloud console → project
+   `ding-2cdc2` → IAM & Admin → Service accounts → Create (`ding-relay`), role
+   **Firebase Cloud Messaging API Admin**, then Keys → Add key → JSON. Keep the file out of
+   the repository.
+2. `cd relay && npm ci && npx wrangler login` (a free Cloudflare account).
+3. `npx wrangler secret put SERVICE_ACCOUNT < path/to/key.json`, then `npx wrangler deploy`.
+   It prints the Worker's address, `https://ding-relay.<your subdomain>.workers.dev`.
+4. Put that address, with `/timers` on the end, in `android/app/src/main/res/values/relay.xml`.
+5. Delete the downloaded key file (Cloudflare keeps the secret).
+
+The Firebase Cloud Messaging API must be on in the project (it is by default for new
+projects: Google Cloud console → APIs & Services). The Android API key doesn't need it:
+the phone only receives pushes. Tests: `cd relay && npm test`. If App Check enforcement is
+ever turned on for Firestore, the relay's reads (as the sender, over REST, with no App
+Check token) would be refused; it would then need to read as its own service account,
+checking membership itself.
 
 ## App Check
 

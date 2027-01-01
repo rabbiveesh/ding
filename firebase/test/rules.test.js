@@ -258,6 +258,44 @@ describe('households', () => {
     await usageIs('alice', { bytes: 100, last: 'x', windowStart: Timestamp.now(), writes: 120 });
     await assertFails(start('alice', 'h1'));
   });
+
+  /** `uid` tells `hid` where to push timers to their phone `device`, as the app does. */
+  const pushAddress = (uid, hid, device, data = { uid, token: `token-of-${device}` }) => {
+    const firestore = db(uid);
+    return counted(firestore, uid, device, 0, (tx) =>
+      tx.set(doc(firestore, `households/${hid}/devices/${device}`), data),
+    );
+  };
+
+  test("members tell the household where to push timers, and only members can read it", async () => {
+    await start('alice', 'h1');
+    await invite('alice', 'h1', 'bob@example.com');
+    await join('bob', 'h1');
+    await assertSucceeds(pushAddress('alice', 'h1', 'phone-a'));
+    await assertSucceeds(pushAddress('bob', 'h1', 'phone-b'));
+    await assertSucceeds(getDocs(collection(db('bob'), 'households/h1/devices')));
+    await assertFails(getDocs(collection(db('eve'), 'households/h1/devices')));
+    await assertFails(pushAddress('eve', 'h1', 'phone-e'));
+  });
+
+  test("nobody takes over another person's phone entry or files one as someone else", async () => {
+    await start('alice', 'h1');
+    await invite('alice', 'h1', 'bob@example.com');
+    await join('bob', 'h1');
+    await pushAddress('alice', 'h1', 'phone-a');
+    await assertFails(pushAddress('bob', 'h1', 'phone-a', { uid: 'bob', token: 'stolen' }));
+    await assertFails(pushAddress('bob', 'h1', 'phone-x', { uid: 'alice', token: 'fake' }));
+    await assertFails(deleteDoc(doc(db('bob'), 'households/h1/devices/phone-a')));
+    await assertSucceeds(pushAddress('alice', 'h1', 'phone-a', { uid: 'alice', token: 'new-token' }));
+    await assertSucceeds(deleteDoc(doc(db('alice'), 'households/h1/devices/phone-a')));
+  });
+
+  test('a phone entry holds only whose it is and its push token, counted as an upload', async () => {
+    await start('alice', 'h1');
+    await assertFails(pushAddress('alice', 'h1', 'phone-a', { uid: 'alice', token: 't', extra: 1 }));
+    await assertFails(pushAddress('alice', 'h1', 'phone-a', { uid: 'alice', token: 'x'.repeat(5000) }));
+    await assertFails(setDoc(doc(db('alice'), 'households/h1/devices/phone-a'), { uid: 'alice', token: 't' }));
+  });
 });
 
 describe('sounds', () => {
