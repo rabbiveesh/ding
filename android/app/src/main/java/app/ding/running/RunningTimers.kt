@@ -2,6 +2,7 @@ package app.ding.running
 
 import app.ding.core.RunBook
 import app.ding.core.RunningTimer
+import app.ding.core.SentTimer
 import app.ding.core.Timer
 import app.ding.core.TimersWidget
 import java.util.TimeZone
@@ -50,6 +51,18 @@ class RunningTimers(private val book: RunBook, private val rings: Rings) {
 
     /** Stops a running timer, or dismisses a ringing one. */
     fun stop(runId: String) = changing { book.stop(runId, now()) }
+
+    /** The offer of the running timer [runId] to the household, from [from] (their name as it shows). */
+    fun send(runId: String, from: String): SentTimer = book.send(runId, from, now())
+
+    /**
+     * Takes a timer sent by the household: it carries on here from where its countdown is.
+     * [seen] is the saved timer it is a run of, if this phone can see it.
+     */
+    fun take(sent: SentTimer, seen: Timer?): RunningTimer = changing {
+        val now = now()
+        book.take(sent, seen, now, utcOffsetMins(now))
+    }
 
     private fun <T> changing(block: () -> T): T = block().also { rings.refresh() }
 

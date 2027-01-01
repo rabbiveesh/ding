@@ -20,6 +20,7 @@ import app.ding.running.PhoneAlarms
 import app.ding.running.RingNotifications
 import app.ding.running.Rings
 import app.ding.running.RunningTimers
+import app.ding.running.TimerOffers
 import app.ding.sync.SyncSchedule
 import app.ding.sync.SyncingChangeStore
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -141,6 +142,7 @@ class DingApp :
         System.setProperty("jna.tmpdir", PhoneStorage.of(this).cacheDir.path)
         PhoneStorage.moveOldData(this)
         RingNotifications.createChannels(this)
+        TimerOffers.createChannel(this)
     }
 }
 
@@ -149,6 +151,8 @@ private fun Context.ready() = (applicationContext as DingApp).books as? OpenedBo
 /* Each of these is there unless this phone's data couldn't be opened at all. */
 
 fun Context.runningTimers(): RunningTimers? = ready()?.running
+
+fun Context.timerBook(): TimerBook? = ready()?.timers
 
 fun Context.phoneAlarms(): PhoneAlarms? = ready()?.alarms
 

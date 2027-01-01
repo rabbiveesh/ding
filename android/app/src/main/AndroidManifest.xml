@@ -76,6 +76,19 @@
             android:directBootAware="true"
             android:exported="false" />
 
+        <!-- Timers the household sends: the push, and "Take it" on its notification. -->
+        <service
+            android:name=".running.TimerOfferService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+
+        <receiver
+            android:name=".running.TakeTimerReceiver"
+            android:exported="false" />
+
         <receiver
             android:name=".running.AlarmActionReceiver"
             android:directBootAware="true"

@@ -1,0 +1,13 @@
+# Ding's relay, on Cloudflare Workers' free plan. Setup: docs/firebase-setup.md.
+name = "ding-relay"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+[vars]
+PROJECT_ID = "ding-2cdc2"
+
+# Each person can send a few timers a minute: enough for a kitchen, not for a flood.
+[[ratelimits]]
+name = "SENDS"
+namespace_id = "1001"
+simple = { limit = 10, period = 60 }

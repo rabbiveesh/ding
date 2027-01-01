@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Ding's relay (relay/), which pushes sent timers to the household. Set when it is
+         deployed: docs/firebase-setup.md. -->
+    <string name="relay_url" translatable="false">https://ding-relay.workers.dev/timers</string>
+</resources>

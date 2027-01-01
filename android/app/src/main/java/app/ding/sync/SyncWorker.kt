@@ -41,6 +41,16 @@ class SyncWorker(context: Context, params: WorkerParameters) : Worker(context, p
                 spaces,
                 System.currentTimeMillis().toDouble()
             )
+            // The household can push timers here: only with a fresh list, and never at sync's expense.
+            if (fresh != null) {
+                try {
+                    PushAddress.register(app, Firebase.firestore, user.uid, fresh)
+                } catch (_: ExecutionException) {
+                    // Tried again next sync.
+                } catch (_: TimeoutException) {
+                    // Tried again next sync.
+                }
+            }
             // Who the other devices belong to may have arrived with the pull.
             app.viewAs(user.uid, households)
             // Sets of the user's left in a household they've left find a home again; only

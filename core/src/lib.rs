@@ -50,7 +50,9 @@ pub use ring::{default_ring, vibration_pattern, vibrations, Ring, Sound, Vibrati
 pub use run_book::RunBook;
 pub use runs::{Run, RunOutcome, RunningTimer, Weekday};
 pub use say_it::{understand, Said, SaidAlarm, SaidTimer};
-pub use sent_timers::{read_sent_timer, sent_timer_message, Countdown, SentTimer};
+pub use sent_timers::{
+    offer_lasts_secs, read_sent_timer, sent_timer_message, Countdown, SentTimer,
+};
 pub use set_book::SetBook;
 pub use set_groups::{group_by_set, SetGroup};
 pub use sets::{Set, SetClash, SetVersion};

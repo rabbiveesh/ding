@@ -155,6 +155,25 @@ service cloud.firestore {
         allow read: if isMember(hid);
         allow create: if isMember(hid) && validPiece(id);
       }
+
+      // Where the household can push timers to each member's phone (its push token), by the
+      // phone's id. Ding's relay reads them as the sender, so only members can. Each person
+      // writes and removes only their own phones' entries, counted as uploads.
+      match /devices/{device} {
+        allow read: if isMember(hid);
+        allow create: if isMember(hid) && validDevice(device);
+        allow update: if isMember(hid) && resource.data.uid == request.auth.uid && validDevice(device);
+        allow delete: if signedIn() && resource.data.uid == request.auth.uid;
+      }
+    }
+
+    function validDevice(device) {
+      let entry = request.resource.data;
+      return entry.keys().hasOnly(['uid', 'token'])
+        && entry.uid == request.auth.uid
+        && entry.token is string
+        && entry.token.size() <= 4096
+        && countsAsWrite(device);
     }
 
     function joins(hid) {

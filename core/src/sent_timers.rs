@@ -110,6 +110,21 @@ pub fn send(
     })
 }
 
+/// How long a paused timer's offer lasts, in seconds: it can wait, but not forever.
+const PAUSED_OFFER_SECS: u32 = 12 * 60 * 60;
+
+/// How long the offer of `sent` lasts from `now_ms`, in whole seconds (at least one): until
+/// it would ring, since after that there is nothing left to take.
+#[uniffi::export]
+pub fn offer_lasts_secs(sent: SentTimer, now_ms: f64) -> u32 {
+    match sent.countdown {
+        Countdown::Counting { ends_at_ms } => {
+            ((ends_at_ms - now_ms) / 1000.0).ceil().max(1.0) as u32
+        }
+        Countdown::Paused { .. } => PAUSED_OFFER_SECS,
+    }
+}
+
 /// The edits that start the taker's run of `sent` at `now_ms`, so it rings when the sent
 /// one does (or, paused, has what it had left). `seen` is the saved timer it is a run of,
 /// if the taker can see it.
@@ -310,6 +325,15 @@ mod tests {
         let log = taken(&sent, None, NOW - 20.0 * MINUTE);
         let timer = &running(&log, NOW - 20.0 * MINUTE)[0];
         assert_eq!(timer.ends_at_ms, NOW + MINUTE);
+    }
+
+    #[test]
+    fn an_offer_lasts_until_the_timer_would_ring_and_a_paused_one_half_a_day() {
+        let counting = send(&going(4.0 * MINUTE, false), "Sender", "o1".into(), NOW).unwrap();
+        assert_eq!(offer_lasts_secs(counting.clone(), NOW), 240);
+        assert_eq!(offer_lasts_secs(counting, NOW + 10.0 * MINUTE), 1);
+        let paused = send(&going(4.0 * MINUTE, true), "Sender", "o1".into(), NOW).unwrap();
+        assert_eq!(offer_lasts_secs(paused, NOW), 12 * 60 * 60);
     }
 
     #[test]

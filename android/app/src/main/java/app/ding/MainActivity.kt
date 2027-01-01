@@ -24,6 +24,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import app.ding.sync.SentTimers
 import app.ding.sync.SyncSchedule
 import app.ding.ui.AlarmsViewModel
 import app.ding.ui.CantOpenScreen
@@ -73,7 +74,11 @@ class MainActivity : ComponentActivity() {
                                 books.rings,
                                 books.recents,
                                 books.sharing,
-                                tookInUpdates()
+                                tookInUpdates(),
+                                TimersViewModel.Household(
+                                    canSend = { SentTimers.canSend(applicationContext) },
+                                    send = { SentTimers.send(applicationContext, it) }
+                                )
                             )
                         }
                         val sets = viewModel { SetsViewModel(books.sets, books.sharing, tookInUpdates()) }
@@ -128,6 +133,7 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
+
                     is OpenedBooks.Failed -> CantOpenScreen(books.error.userMessage)
                 }
             }
